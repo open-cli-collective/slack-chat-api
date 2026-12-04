@@ -1,6 +1,7 @@
 package me
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
 )
 
@@ -114,8 +116,14 @@ func TestRunMe_BothTokens(t *testing.T) {
 	userClient := client.NewWithConfig(userServer.URL, "xoxp-test", nil)
 	opts := &meOptions{}
 
+	var buf bytes.Buffer
+	orig := output.Writer
+	output.Writer = &buf
+	t.Cleanup(func() { output.Writer = orig })
+
 	err := runMe(opts, botClient, userClient)
 	require.NoError(t, err)
+	assert.Equal(t, "Bot: test-bot (B123456)\nBot user: U123456\nUser: human-user (U789012)\nWorkspace: Test Workspace\n", buf.String())
 }
 
 func TestRunMe_NoTokens(t *testing.T) {

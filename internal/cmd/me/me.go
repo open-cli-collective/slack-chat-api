@@ -22,6 +22,9 @@ type MeResult struct {
 type BotInfo struct {
 	Name string `json:"name"`
 	ID   string `json:"id"`
+	// UserID is the bot's user id, the id Slack records for its messages
+	// and reactions.
+	UserID string `json:"user_id"`
 }
 
 // UserInfo represents user token identity
@@ -45,7 +48,10 @@ func NewCmd() *cobra.Command {
 		Long: `Show the identity associated with the configured API tokens.
 
 This is a quick way to verify which bot or user account will be used
-for operations, and which workspace the tokens are associated with.`,
+for operations, and which workspace the tokens are associated with.
+Each token is shown as its own identity whether or not --as-user or
+--as-bot is set. The user line carries the user's id, and the bot's
+user id is the id Slack records on the bot's messages and reactions.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMe(opts, nil, nil)
 		},
@@ -57,14 +63,15 @@ func runMe(opts *meOptions, botClient *client.Client, userClient *client.Client)
 	var workspace *WorkspaceInfo
 
 	if botClient == nil {
-		botClient, _ = client.New()
+		botClient, _ = client.NewBotClient()
 	}
 	if botClient != nil {
 		info, err := botClient.AuthTest()
 		if err == nil {
 			result.Bot = &BotInfo{
-				Name: info.User,
-				ID:   info.BotID,
+				Name:   info.User,
+				ID:     info.BotID,
+				UserID: info.UserID,
 			}
 			if workspace == nil {
 				workspace = &WorkspaceInfo{
@@ -106,9 +113,16 @@ func runMe(opts *meOptions, botClient *client.Client, userClient *client.Client)
 		} else {
 			output.Printf("Bot: %s\n", result.Bot.Name)
 		}
+		if result.Bot.UserID != "" {
+			output.Printf("Bot user: %s\n", result.Bot.UserID)
+		}
 	}
 	if result.User != nil {
-		output.Printf("User: %s\n", result.User.Name)
+		if result.User.ID != "" {
+			output.Printf("User: %s (%s)\n", result.User.Name, result.User.ID)
+		} else {
+			output.Printf("User: %s\n", result.User.Name)
+		}
 	}
 	if result.Workspace != nil {
 		output.Printf("Workspace: %s\n", result.Workspace.Name)
