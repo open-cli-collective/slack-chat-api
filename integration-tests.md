@@ -611,6 +611,19 @@ No additional scopes required (uses `auth.test` which works with any valid token
 | 1 | `slck me` | Shows Bot name/ID, Workspace name |
 | 2 | `slck me -o json` | ~~JSON with bot, workspace fields ~~ (#173 removed) — errors: invalid output format |
 
+### 9.2 Profiles
+
+Needs a second app's bot token, `$SECOND_BOT_TOKEN`.
+
+| Step | Command | Expected |
+|------|---------|----------|
+| 1 | `slck --profile itest me` | Error naming profile itest and `slck --profile itest init` |
+| 2 | `printf %s "$SECOND_BOT_TOKEN" \| slck --profile itest set-credential --key bot_token --stdin` | "Stored bot_token in slack-chat-api/itest" |
+| 3 | `slck --profile itest me` | The second app's bot on the `Bot:` line |
+| 4 | `slck me` | Your default bot, unchanged |
+| 5 | `slck --profile itest config clear --all` | Refused: `--all` removes config.yml |
+| 6 | `slck --profile itest config clear` | "Removed bot_token from slack-chat-api/itest"; `slck me` still shows the default bot |
+
 ---
 
 ## Part 10: Canvas Tests

@@ -155,3 +155,28 @@ func TestRunClearAll_RemovesBothNewAndOldConfigPaths(t *testing.T) {
 		t.Errorf("old path must be removed by --all: stat err=%v", e)
 	}
 }
+
+func TestRunClear_Profile(t *testing.T) {
+	testutil.Setup(t)
+	require.NoError(t, keychain.SetProfile("ci"))
+	t.Cleanup(func() { _ = keychain.SetProfile("") })
+	seed, err := keychain.OpenRef("slack-chat-api/ci")
+	require.NoError(t, err)
+	require.NoError(t, seed.SetBotToken("xoxb-test-token-12345678"))
+	_ = seed.Close()
+	def, err := keychain.OpenRef("slack-chat-api/default")
+	require.NoError(t, err)
+	require.NoError(t, def.SetBotToken("xoxb-test-token-87654321"))
+	_ = def.Close()
+
+	_, err = captureOutput(t, func() error { return runClear(&clearOptions{all: true}) })
+	require.ErrorContains(t, err, "clear a profile without --all")
+
+	out, err := captureOutput(t, func() error { return runClear(&clearOptions{}) })
+	require.NoError(t, err)
+	assert.Contains(t, out, "Removed bot_token from slack-chat-api/ci")
+	def, err = keychain.OpenRef("slack-chat-api/default")
+	require.NoError(t, err)
+	defer func() { _ = def.Close() }()
+	assert.True(t, def.HasBotToken(), "clearing the profile removed the default bundle's token")
+}

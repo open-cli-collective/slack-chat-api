@@ -1,6 +1,13 @@
 package keychain
 
-import "sync"
+import (
+	"fmt"
+	"sync"
+
+	"github.com/open-cli-collective/cli-common/credstore"
+
+	"github.com/open-cli-collective/slack-chat-api/internal/config"
+)
 
 // Backend-flag override lifecycle:
 //
@@ -40,4 +47,51 @@ func GetBackendFlagOverride() (value string, flagSet bool) {
 	backendMu.RLock()
 	defer backendMu.RUnlock()
 	return backendFlagValue, backendFlagWasSet
+}
+
+// Profile override lifecycle: written by the root command from --profile at
+// PersistentPreRunE time, read by every Open* call. Empty means config.yml's
+// credential_ref.
+var (
+	profileMu       sync.RWMutex
+	profileOverride string
+)
+
+// SetProfile selects the credential bundle every Open* call uses: the
+// profile segment of config.yml's credential_ref is replaced, so
+// --profile ci reads slack-chat-api/ci. An empty profile restores
+// config.yml's ref. A profile that cannot be a ref segment is refused.
+func SetProfile(profile string) error {
+	if profile != "" {
+		if _, _, err := credstore.ParseRef("slack-chat-api/" + profile); err != nil {
+			return fmt.Errorf("--profile %q: %w", profile, err)
+		}
+	}
+	profileMu.Lock()
+	defer profileMu.Unlock()
+	profileOverride = profile
+	return nil
+}
+
+// Profile returns the profile --profile selected, or "" for config.yml's
+// credential_ref.
+func Profile() string {
+	profileMu.RLock()
+	defer profileMu.RUnlock()
+	return profileOverride
+}
+
+// applyProfile points cfg at the selected profile's bundle under the same
+// keyring service. It reports whether a profile was applied.
+func applyProfile(cfg *config.Config) (bool, error) {
+	p := Profile()
+	if p == "" {
+		return false, nil
+	}
+	service, _, err := credstore.ParseRef(cfg.CredentialRef)
+	if err != nil {
+		return false, fmt.Errorf("invalid credential_ref %q: %w", cfg.CredentialRef, err)
+	}
+	cfg.CredentialRef = service + "/" + p
+	return true, nil
 }

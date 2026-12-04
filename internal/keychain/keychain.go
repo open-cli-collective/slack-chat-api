@@ -78,12 +78,19 @@ func open(overwrite, runMigration bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openWith(cfg, overwrite, runMigration)
+	// The one-time legacy migration (§1.8) fills config.yml's own ref only,
+	// so a --profile bundle never runs it.
+	profiled, err := applyProfile(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return openWith(cfg, overwrite, runMigration && !profiled)
 }
 
 // OpenRef opens a store against an explicit ref instead of config.yml's
 // credential_ref — used by `slck set-credential --ref` (§1.5.2 ingress).
-// An empty ref falls back to the configured/default ref. Migration does NOT
+// An empty ref falls back to the --profile bundle, then the configured/default
+// ref. Migration does NOT
 // run here: the one-time §1.8 migration only ever targets the canonical
 // configured ref (running it against an arbitrary --ref would discover the
 // default ref's legacy data and could write it under the wrong
@@ -96,6 +103,8 @@ func OpenRef(ref string) (*Store, error) {
 	}
 	if ref != "" {
 		cfg.CredentialRef = ref
+	} else if _, err := applyProfile(cfg); err != nil {
+		return nil, err
 	}
 	return openWith(cfg, false, false)
 }

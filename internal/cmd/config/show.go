@@ -71,13 +71,19 @@ func runShow(opts *showOptions) error {
 	}
 	defer func() { _ = st.Close() }()
 
+	// config.yml's workspace describes the default credentials, not a
+	// --profile bundle.
+	workspace := cfg.Workspace
+	if keychain.Profile() != "" {
+		workspace = ""
+	}
 	backend, src := st.Backend()
 	status := showStatus{
 		Ref:            st.Ref(),
 		Backend:        string(backend),
 		BackendSource:  string(src),
 		KeyringBackend: cfg.Keyring.Backend,
-		Workspace:      cfg.Workspace,
+		Workspace:      workspace,
 		BotToken:       st.HasBotToken(),
 		UserToken:      st.HasUserToken(),
 		AppConfigToken: st.HasAppConfigToken(),

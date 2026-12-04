@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	appconfig "github.com/open-cli-collective/slack-chat-api/internal/config"
+	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
 )
@@ -83,4 +84,22 @@ func TestRunShow_JSONFlagOverridesGlobalOutput(t *testing.T) {
 	if strings.Contains(out, "Credential ref:") || strings.Contains(out, "Backend:") {
 		t.Fatalf("--json leaked human-readable lines: %s", out)
 	}
+}
+
+// TestRunShow_Profile shows the profile's ref and leaves out config.yml's
+// workspace, which describes the default credentials.
+func TestRunShow_Profile(t *testing.T) {
+	testutil.Setup(t)
+	cfg, err := appconfig.LoadForRuntime()
+	require.NoError(t, err)
+	cfg.Workspace = "T0DEFAULT"
+	require.NoError(t, cfg.Save())
+	require.NoError(t, keychain.SetProfile("ci"))
+	t.Cleanup(func() { _ = keychain.SetProfile("") })
+
+	out, err := captureOutput(t, func() error { return runShow(&showOptions{}) })
+	require.NoError(t, err)
+
+	require.Contains(t, out, "Credential ref: slack-chat-api/ci\n")
+	require.NotContains(t, out, "T0DEFAULT")
 }
