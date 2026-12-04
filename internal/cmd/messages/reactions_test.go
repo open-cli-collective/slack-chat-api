@@ -2,53 +2,37 @@ package messages
 
 import (
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmdtest"
 )
 
-// reactionsSlack answers reactions.get with the named testdata fixture and
-// users.info with users-info-<user>.json, and records each reactions.get
-// query.
-func reactionsSlack(t *testing.T, fixture string) (*client.Client, *[]map[string]string) {
+// reactionsSlack answers reactions.get with the named fixture.
+func reactionsSlack(t *testing.T, fixture string) (*client.Client, *[]cmdtest.Call) {
+	t.Helper()
+	return cmdtest.FakeSlack(t, "testdata", map[string]string{"/reactions.get": fixture})
+}
+
+// reactionsQueries returns the query of each reactions.get call, checking
+// each was a GET.
+func reactionsQueries(t *testing.T, calls []cmdtest.Call) []map[string]string {
 	t.Helper()
 	var queries []map[string]string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := fixture
-		switch r.URL.Path {
-		case "/reactions.get":
-			assert.Equal(t, http.MethodGet, r.Method)
-			q := map[string]string{}
-			for k := range r.URL.Query() {
-				q[k] = r.URL.Query().Get(k)
-			}
-			queries = append(queries, q)
-		case "/users.info":
-			name = "users-info-" + r.URL.Query().Get("user") + ".json"
-		default:
-			t.Errorf("unexpected call to %s", r.URL.Path)
-			http.Error(w, "unexpected call", http.StatusInternalServerError)
-			return
+	for _, call := range calls {
+		if call.Path == "/reactions.get" {
+			assert.Equal(t, http.MethodGet, call.Method)
+			queries = append(queries, call.Query)
 		}
-		b, err := os.ReadFile(filepath.Join("testdata", name))
-		if !assert.NoError(t, err) {
-			http.Error(w, "missing fixture", http.StatusInternalServerError)
-			return
-		}
-		_, _ = w.Write(b)
-	}))
-	t.Cleanup(server.Close)
-	return client.NewWithConfig(server.URL, "test-token", nil), &queries
+	}
+	return queries
 }
 
 func TestRunReactions_ListsEachUserByID(t *testing.T) {
-	c, queries := reactionsSlack(t, "reactions-get.json")
+	c, calls := reactionsSlack(t, "reactions-get.json")
 
 	out := captureTextOutput(t, func() {
 		require.NoError(t, runReactions("C1234567890", "1234567890.123456", c))
@@ -63,7 +47,7 @@ func TestRunReactions_ListsEachUserByID(t *testing.T) {
 		"channel":   "C1234567890",
 		"timestamp": "1234567890.123456",
 		"full":      "true",
-	}}, *queries)
+	}}, reactionsQueries(t, *calls))
 }
 
 func TestRunReactions_NoReactions(t *testing.T) {
@@ -77,14 +61,15 @@ func TestRunReactions_NoReactions(t *testing.T) {
 }
 
 func TestRunReactions_NormalizesTimestamp(t *testing.T) {
-	c, queries := reactionsSlack(t, "reactions-get-none.json")
+	c, calls := reactionsSlack(t, "reactions-get-none.json")
 
 	captureTextOutput(t, func() {
 		require.NoError(t, runReactions("C1234567890", "https://example.slack.com/archives/C1234567890/p1234567890123456", c))
 	})
 
-	require.Len(t, *queries, 1)
-	assert.Equal(t, "1234567890.123456", (*queries)[0]["timestamp"])
+	queries := reactionsQueries(t, *calls)
+	require.Len(t, queries, 1)
+	assert.Equal(t, "1234567890.123456", queries[0]["timestamp"])
 }
 
 func TestRunReactions_Errors(t *testing.T) {
@@ -109,11 +94,11 @@ func TestRunReactions_Errors(t *testing.T) {
 }
 
 func TestRunReactions_InvalidTimestamp(t *testing.T) {
-	c, queries := reactionsSlack(t, "reactions-get.json")
+	c, calls := reactionsSlack(t, "reactions-get.json")
 
 	err := runReactions("C1234567890", "not-a-timestamp", c)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid timestamp")
-	assert.Empty(t, *queries)
+	assert.Empty(t, *calls)
 }
