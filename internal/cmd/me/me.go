@@ -2,10 +2,12 @@ package me
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 )
 
@@ -97,6 +99,9 @@ func runMe(opts *meOptions, botClient *client.Client, userClient *client.Client)
 	result.Workspace = workspace
 
 	if result.Bot == nil && result.User == nil {
+		if p := keychain.Profile(); p != "" {
+			return fmt.Errorf("no bot or user token authenticated under profile %s; run 'slck --profile %s init' to configure it", p, p)
+		}
 		return errors.New("no bot or user token authenticated; run 'slck init' to configure authentication")
 	}
 

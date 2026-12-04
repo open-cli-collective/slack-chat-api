@@ -291,3 +291,30 @@ func TestRunInit_VerificationFailed(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "verification failed")
 }
+
+// TestRunInit_ProfileStoresTokensAndLeavesConfigAlone: config.yml describes
+// the default credentials, so init --profile writes the profile's bundle only.
+func TestRunInit_ProfileStoresTokensAndLeavesConfigAlone(t *testing.T) {
+	testutil.Setup(t)
+	s := newMockServer(t)
+	defer s.Close()
+	t.Setenv("BOT_TOK", "xoxb-test-token-12345678")
+	require.NoError(t, keychain.SetProfile("ci"))
+	t.Cleanup(func() { _ = keychain.SetProfile("") })
+
+	err := runInit(&initOptions{botEnv: "BOT_TOK", newClient: mockClient(s)})
+	require.NoError(t, err)
+
+	st, err := keychain.OpenRef("slack-chat-api/ci")
+	require.NoError(t, err)
+	assert.True(t, st.HasBotToken())
+	_ = st.Close()
+	def, err := keychain.OpenRef("slack-chat-api/default")
+	require.NoError(t, err)
+	assert.False(t, def.HasBotToken())
+	_ = def.Close()
+	path, err := appconfig.Path()
+	require.NoError(t, err)
+	_, err = os.Stat(path)
+	assert.True(t, errors.Is(err, os.ErrNotExist), "init --profile wrote config.yml: %v", err)
+}

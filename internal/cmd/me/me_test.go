@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
 )
 
@@ -209,4 +210,15 @@ func TestRunMe_BotWithoutBotID(t *testing.T) {
 
 	err := runMe(opts, botClient, nil)
 	require.NoError(t, err)
+}
+
+func TestRunMe_NoIdentityNamesTheProfile(t *testing.T) {
+	// Hermetic empty keyring, so the profile's bundle holds no token.
+	testutil.Setup(t)
+	require.NoError(t, keychain.SetProfile("ci"))
+	t.Cleanup(func() { _ = keychain.SetProfile("") })
+
+	err := runMe(&meOptions{}, nil, nil)
+
+	require.EqualError(t, err, "no bot or user token authenticated under profile ci; run 'slck --profile ci init' to configure it")
 }

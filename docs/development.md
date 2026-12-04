@@ -76,6 +76,21 @@ Non-secret config such as `credential_ref`, `workspace`, and `keyring.backend`
 lives in `~/.config/slack-chat-api/config.yml`. Secret ingress is through
 `slck init` or `slck set-credential`, using stdin or `--from-env` style inputs.
 
+`--profile <name>` selects another bundle for the run: `keychain.SetProfile`
+replaces the profile segment of `credential_ref`, with no fallback to the
+configured bundle, and a name equal to the configured profile is the same as no
+flag. Rules that keep a profile from touching the default bundle:
+
+- Read and write credentials only through `internal/keychain`'s `Open*`
+  functions, which apply the profile. A direct `credstore` open does not.
+- `config.yml` and its `workspace` describe the default bundle only. A command
+  that reads or writes `config.yml` asks the store it opened
+  (`Store.Profiled`), and the one-time legacy migration never runs into a
+  profile.
+- A command that keeps per-machine state outside the keyring refuses
+  `--profile`; add it to the refusal in `root.WireProfileSelection`, as `watch`
+  is.
+
 Shared credential and state policy:
 
 ```md

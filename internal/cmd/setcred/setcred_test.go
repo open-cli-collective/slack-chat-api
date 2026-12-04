@@ -118,3 +118,38 @@ func TestSetCredential_RejectsAMalformedAppConfigToken(t *testing.T) {
 	defer func() { _ = st.Close() }()
 	require.False(t, st.HasAppConfigToken())
 }
+
+func TestSetCredential_StoresUnderTheProfile(t *testing.T) {
+	testutil.Setup(t)
+	require.NoError(t, keychain.SetProfile("ci"))
+	t.Cleanup(func() { _ = keychain.SetProfile("") })
+	const secret = "xoxb-SETCRED-profile-canary-12345"
+
+	_, err := capture(t, func() error {
+		return run(&options{key: keychain.KeyBotToken, stdin: true, in: strings.NewReader(secret + "\n")})
+	})
+	require.NoError(t, err)
+
+	st, err := keychain.OpenRef("slack-chat-api/ci")
+	require.NoError(t, err)
+	got, err := st.BotToken()
+	_ = st.Close()
+	require.NoError(t, err)
+	require.Equal(t, secret, got)
+
+	def, err := keychain.OpenRef("slack-chat-api/default")
+	require.NoError(t, err)
+	defer func() { _ = def.Close() }()
+	require.False(t, def.HasBotToken(), "the default bundle got the profile's token")
+}
+
+func TestSetCredential_RefusesRefWithProfile(t *testing.T) {
+	testutil.Setup(t)
+	require.NoError(t, keychain.SetProfile("ci"))
+	t.Cleanup(func() { _ = keychain.SetProfile("") })
+
+	_, err := capture(t, func() error {
+		return run(&options{key: keychain.KeyBotToken, ref: "slack-chat-api/other", stdin: true, in: strings.NewReader("xoxb-x\n")})
+	})
+	require.ErrorContains(t, err, "use --ref or --profile, not both")
+}
