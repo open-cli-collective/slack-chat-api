@@ -53,19 +53,28 @@ Each token is shown as its own identity whether or not --as-user or
 --as-bot is set. The user line carries the user's id, and the bot's
 user id is the id Slack records on the bot's messages and reactions.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMe(opts, nil, nil)
+			return runMe(opts, tokenClients)
 		},
 	}
 }
 
-func runMe(opts *meOptions, botClient *client.Client, userClient *client.Client) error {
+// clients builds a client for each token. A builder that fails, such as for
+// a token that is not stored, leaves that identity out.
+type clients struct {
+	bot  func() (*client.Client, error)
+	user func() (*client.Client, error)
+}
+
+// tokenClients builds each client from its own token, so --as-user and
+// --as-bot, which choose the token other commands use, do not change what
+// me reports.
+var tokenClients = clients{bot: client.NewBotClient, user: client.NewUserClient}
+
+func runMe(opts *meOptions, c clients) error {
 	result := &MeResult{}
 	var workspace *WorkspaceInfo
 
-	if botClient == nil {
-		botClient, _ = client.NewBotClient()
-	}
-	if botClient != nil {
+	if botClient, err := c.bot(); err == nil {
 		info, err := botClient.AuthTest()
 		if err == nil {
 			result.Bot = &BotInfo{
@@ -82,10 +91,7 @@ func runMe(opts *meOptions, botClient *client.Client, userClient *client.Client)
 		}
 	}
 
-	if userClient == nil {
-		userClient, _ = client.NewUserClient()
-	}
-	if userClient != nil {
+	if userClient, err := c.user(); err == nil {
 		info, err := userClient.AuthTest()
 		if err == nil {
 			result.User = &UserInfo{

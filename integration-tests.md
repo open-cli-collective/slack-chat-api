@@ -608,7 +608,8 @@ No additional scopes required (uses `auth.test` which works with any valid token
 
 | Step | Command | Expected |
 |------|---------|----------|
-| 1 | `slck me` | Shows Bot name/ID, Workspace name |
+| 1 | `slck me` | `Bot: <bot> (B...)`, `Bot user: U...`, `User: <name> (U...)` (when a user token is stored) and `Workspace: <name>` |
+| 1a | `slck me --as-user` and `slck me --as-bot` | The same output as step 1: the bot line always shows the bot token |
 | 2 | `slck me -o json` | ~~JSON with bot, workspace fields ~~ (#173 removed) — errors: invalid output format |
 
 ---
