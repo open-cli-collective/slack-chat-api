@@ -78,3 +78,30 @@ func TestRootSingletonRegistersProfile(t *testing.T) {
 		t.Fatal("root is missing the --profile persistent flag")
 	}
 }
+
+// TestRealWatchRefusesProfile runs the shipped command tree: the root's
+// PersistentPreRunE refuses --profile on watch before any watch command runs.
+func TestRealWatchRefusesProfile(t *testing.T) {
+	root := Command()
+	flag := root.PersistentFlags().Lookup("profile")
+	if flag == nil {
+		t.Fatal("root is missing the --profile persistent flag")
+	}
+	t.Cleanup(func() {
+		_ = flag.Value.Set("")
+		flag.Changed = false
+		_ = keychain.SetProfile("")
+		root.SetArgs(nil)
+		root.SetOut(nil)
+		root.SetErr(nil)
+	})
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	root.SetArgs([]string{"--profile", "ci", "watch", "list"})
+
+	err := root.Execute()
+
+	if err == nil || !strings.Contains(err.Error(), "slck watch does not take --profile") {
+		t.Fatalf("err = %v, want the watch refusal", err)
+	}
+}
