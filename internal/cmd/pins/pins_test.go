@@ -1,11 +1,7 @@
 package pins
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmdtest"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/render"
 )
@@ -22,46 +19,10 @@ const (
 	testTS      = "1234567890.123456"
 )
 
-// slackCall is one request the fake Slack API received.
-type slackCall struct {
-	method string
-	path   string
-	query  map[string]string
-	body   map[string]interface{}
-}
-
-// fakeSlack answers each API method with a testdata fixture and records the
-// requests. users.info answers with users-info-<user>.json.
-func fakeSlack(t *testing.T, fixtures map[string]string) (*client.Client, *[]slackCall) {
+// fakeSlack serves this package's testdata fixtures.
+func fakeSlack(t *testing.T, fixtures map[string]string) (*client.Client, *[]cmdtest.Call) {
 	t.Helper()
-	var calls []slackCall
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		call := slackCall{method: r.Method, path: r.URL.Path, query: map[string]string{}}
-		for k := range r.URL.Query() {
-			call.query[k] = r.URL.Query().Get(k)
-		}
-		if r.Method == http.MethodPost {
-			assert.NoError(t, json.NewDecoder(r.Body).Decode(&call.body))
-		}
-		calls = append(calls, call)
-
-		fixture, ok := fixtures[r.URL.Path]
-		if r.URL.Path == "/users.info" {
-			fixture, ok = "users-info-"+call.query["user"]+".json", true
-		}
-		if !assert.True(t, ok, "unexpected call to %s", r.URL.Path) {
-			http.Error(w, "unexpected call", http.StatusInternalServerError)
-			return
-		}
-		b, err := os.ReadFile(filepath.Join("testdata", fixture))
-		if !assert.NoError(t, err) {
-			http.Error(w, "missing fixture", http.StatusInternalServerError)
-			return
-		}
-		_, _ = w.Write(b)
-	}))
-	t.Cleanup(server.Close)
-	return client.NewWithConfig(server.URL, "test-token", nil), &calls
+	return cmdtest.FakeSlack(t, "testdata", fixtures)
 }
 
 func captureOutput(t *testing.T, fn func()) string {
@@ -92,9 +53,9 @@ func TestRunAdd(t *testing.T) {
 			assert.Equal(t, tc.want, out)
 			require.Len(t, *calls, 1)
 			call := (*calls)[0]
-			assert.Equal(t, http.MethodPost, call.method)
-			assert.Equal(t, "/pins.add", call.path)
-			assert.Equal(t, map[string]interface{}{"channel": testChannel, "timestamp": testTS}, call.body)
+			assert.Equal(t, http.MethodPost, call.Method)
+			assert.Equal(t, "/pins.add", call.Path)
+			assert.Equal(t, map[string]interface{}{"channel": testChannel, "timestamp": testTS}, call.Body)
 		})
 	}
 }
@@ -112,7 +73,7 @@ func TestRunAdd_NormalizesTimestamp(t *testing.T) {
 			})
 
 			require.Len(t, *calls, 1)
-			assert.Equal(t, testTS, (*calls)[0].body["timestamp"])
+			assert.Equal(t, testTS, (*calls)[0].Body["timestamp"])
 		})
 	}
 }
@@ -146,9 +107,9 @@ func TestRunRemove(t *testing.T) {
 			assert.Equal(t, tc.want, out)
 			require.Len(t, *calls, 1)
 			call := (*calls)[0]
-			assert.Equal(t, http.MethodPost, call.method)
-			assert.Equal(t, "/pins.remove", call.path)
-			assert.Equal(t, map[string]interface{}{"channel": testChannel, "timestamp": testTS}, call.body)
+			assert.Equal(t, http.MethodPost, call.Method)
+			assert.Equal(t, "/pins.remove", call.Path)
+			assert.Equal(t, map[string]interface{}{"channel": testChannel, "timestamp": testTS}, call.Body)
 		})
 	}
 }
@@ -176,9 +137,9 @@ func TestRunList(t *testing.T) {
 		"1699990000.000100 | " + render.Timestamp("1700000000") + " | alice | bob | Deploy checklist Step one ¦ step two\n"
 	assert.Equal(t, want, out)
 	require.NotEmpty(t, *calls)
-	assert.Equal(t, http.MethodGet, (*calls)[0].method)
-	assert.Equal(t, "/pins.list", (*calls)[0].path)
-	assert.Equal(t, testChannel, (*calls)[0].query["channel"])
+	assert.Equal(t, http.MethodGet, (*calls)[0].Method)
+	assert.Equal(t, "/pins.list", (*calls)[0].Path)
+	assert.Equal(t, testChannel, (*calls)[0].Query["channel"])
 }
 
 func TestRunList_Empty(t *testing.T) {

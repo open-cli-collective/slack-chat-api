@@ -26,6 +26,7 @@ func NewCmd() *cobra.Command {
 	cmd.AddCommand(newReadCmd())
 	cmd.AddCommand(newReactCmd())
 	cmd.AddCommand(newUnreactCmd())
+	cmd.AddCommand(newReactionsCmd())
 	cmd.AddCommand(newPermalinkCmd())
 
 	return cmd

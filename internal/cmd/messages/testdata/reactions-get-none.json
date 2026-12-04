@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "type": "message",
+  "channel": "C1234567890",
+  "message": {
+    "type": "message",
+    "text": "Approve the deploy?",
+    "user": "U0000000002",
+    "ts": "1234567890.123456",
+    "permalink": "https://example.slack.com/archives/C1234567890/p1234567890123456"
+  }
+}
