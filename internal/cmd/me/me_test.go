@@ -2,180 +2,148 @@ package me
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
 )
 
-func TestRunMe_BotTokenOnly(t *testing.T) {
-	testutil.Setup(t)
-
+// authTest answers auth.test with the given body.
+func authTest(t *testing.T, body map[string]interface{}) func() (*client.Client, error) {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/auth.test", r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":      true,
-			"team":    "Test Workspace",
-			"user":    "test-bot",
-			"bot_id":  "B123456",
-			"team_id": "T123456",
-			"user_id": "U123456",
-		})
+		_ = json.NewEncoder(w).Encode(body)
 	}))
-	defer server.Close()
-
-	botClient := client.NewWithConfig(server.URL, "xoxb-test", nil)
-	opts := &meOptions{}
-
-	// Pass bot client, nil for user client (hermetic — no real user token can leak in)
-	err := runMe(opts, botClient, nil)
-	require.NoError(t, err)
+	t.Cleanup(server.Close)
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	return func() (*client.Client, error) { return c, nil }
 }
 
-func TestRunMe_UserTokenOnly(t *testing.T) {
-	testutil.Setup(t)
+// noToken is a client builder for a token that is not stored.
+func noToken() (*client.Client, error) { return nil, errors.New("no token") }
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/auth.test", r.URL.Path)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":      true,
-			"team":    "Test Workspace",
-			"user":    "human-user",
-			"team_id": "T123456",
-			"user_id": "U789012",
-		})
-	}))
-	defer server.Close()
+var (
+	bot = map[string]interface{}{
+		"ok": true, "team": "Test Workspace", "team_id": "T123456",
+		"user": "test-bot", "bot_id": "B123456", "user_id": "U123456",
+	}
+	human = map[string]interface{}{
+		"ok": true, "team": "Test Workspace", "team_id": "T123456",
+		"user": "human-user", "user_id": "U789012",
+	}
+	invalidAuth = map[string]interface{}{"ok": false, "error": "invalid_auth"}
+)
 
-	userClient := client.NewWithConfig(server.URL, "xoxp-test", nil)
-	opts := &meOptions{}
-
-	// Pass nil for bot client (hermetic — no real bot token can leak in), user client provided
-	err := runMe(opts, nil, userClient)
-	require.NoError(t, err)
+func captureOutput(t *testing.T, fn func()) string {
+	t.Helper()
+	var buf strings.Builder
+	orig := output.Writer
+	output.Writer = &buf
+	t.Cleanup(func() { output.Writer = orig })
+	fn()
+	return buf.String()
 }
 
-func TestRunMe_UserAuthFailedBotNil(t *testing.T) {
-	// Symmetric to TestRunMe_AuthFailed: user token returns invalid_auth,
-	// bot client is nil with a hermetic empty keyring.
-	testutil.Setup(t)
+func TestRunMe_PrintsEachIdentity(t *testing.T) {
+	for name, tc := range map[string]struct {
+		bot  func(t *testing.T) func() (*client.Client, error)
+		user func(t *testing.T) func() (*client.Client, error)
+		want string
+	}{
+		"both tokens": {
+			bot:  func(t *testing.T) func() (*client.Client, error) { return authTest(t, bot) },
+			user: func(t *testing.T) func() (*client.Client, error) { return authTest(t, human) },
+			want: "Bot: test-bot (B123456)\nBot user: U123456\nUser: human-user (U789012)\nWorkspace: Test Workspace\n",
+		},
+		"bot token only": {
+			bot:  func(t *testing.T) func() (*client.Client, error) { return authTest(t, bot) },
+			user: func(*testing.T) func() (*client.Client, error) { return noToken },
+			want: "Bot: test-bot (B123456)\nBot user: U123456\nWorkspace: Test Workspace\n",
+		},
+		"user token only": {
+			bot:  func(*testing.T) func() (*client.Client, error) { return noToken },
+			user: func(t *testing.T) func() (*client.Client, error) { return authTest(t, human) },
+			want: "User: human-user (U789012)\nWorkspace: Test Workspace\n",
+		},
+		"bot without a bot id": {
+			bot: func(t *testing.T) func() (*client.Client, error) {
+				return authTest(t, map[string]interface{}{
+					"ok": true, "team": "Test Workspace", "team_id": "T123456",
+					"user": "legacy-bot", "user_id": "U123456",
+				})
+			},
+			user: func(*testing.T) func() (*client.Client, error) { return noToken },
+			want: "Bot: legacy-bot\nBot user: U123456\nWorkspace: Test Workspace\n",
+		},
+		"user without a user id": {
+			bot: func(*testing.T) func() (*client.Client, error) { return noToken },
+			user: func(t *testing.T) func() (*client.Client, error) {
+				return authTest(t, map[string]interface{}{
+					"ok": true, "team": "Test Workspace", "team_id": "T123456", "user": "human-user",
+				})
+			},
+			want: "User: human-user\nWorkspace: Test Workspace\n",
+		},
+		"bot token fails, user token works": {
+			bot:  func(t *testing.T) func() (*client.Client, error) { return authTest(t, invalidAuth) },
+			user: func(t *testing.T) func() (*client.Client, error) { return authTest(t, human) },
+			want: "User: human-user (U789012)\nWorkspace: Test Workspace\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := clients{bot: tc.bot(t), user: tc.user(t)}
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":    false,
-			"error": "invalid_auth",
+			out := captureOutput(t, func() {
+				require.NoError(t, runMe(&meOptions{}, c))
+			})
+
+			assert.Equal(t, tc.want, out)
 		})
-	}))
-	defer server.Close()
-
-	userClient := client.NewWithConfig(server.URL, "bad-user-token", nil)
-	opts := &meOptions{}
-
-	err := runMe(opts, nil, userClient)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no bot or user token authenticated")
+	}
 }
 
-func TestRunMe_BothTokens(t *testing.T) {
-	botServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":      true,
-			"team":    "Test Workspace",
-			"user":    "test-bot",
-			"bot_id":  "B123456",
-			"team_id": "T123456",
-			"user_id": "U123456",
+func TestRunMe_NoIdentity(t *testing.T) {
+	for name, c := range map[string]func(t *testing.T) clients{
+		"no tokens": func(*testing.T) clients { return clients{bot: noToken, user: noToken} },
+		"bot token fails": func(t *testing.T) clients {
+			return clients{bot: authTest(t, invalidAuth), user: noToken}
+		},
+		"user token fails": func(t *testing.T) clients {
+			return clients{bot: noToken, user: authTest(t, invalidAuth)}
+		},
+		"both tokens fail": func(t *testing.T) clients {
+			return clients{bot: authTest(t, invalidAuth), user: authTest(t, invalidAuth)}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := runMe(&meOptions{}, c(t))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "no bot or user token authenticated")
 		})
-	}))
-	defer botServer.Close()
-
-	userServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":      true,
-			"team":    "Test Workspace",
-			"user":    "human-user",
-			"team_id": "T123456",
-			"user_id": "U789012",
-		})
-	}))
-	defer userServer.Close()
-
-	botClient := client.NewWithConfig(botServer.URL, "xoxb-test", nil)
-	userClient := client.NewWithConfig(userServer.URL, "xoxp-test", nil)
-	opts := &meOptions{}
-
-	err := runMe(opts, botClient, userClient)
-	require.NoError(t, err)
+	}
 }
 
-func TestRunMe_NoTokens(t *testing.T) {
-	// Hermetic empty keyring (file backend, temp HOME) — no real keychain.
-	testutil.Setup(t)
-
-	opts := &meOptions{}
-
-	// Pass nil clients to trigger token lookup
-	err := runMe(opts, nil, nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no bot or user token authenticated")
-}
-
-func TestRunMe_AuthFailed(t *testing.T) {
-	// Hermetic empty keyring so the nil userClient doesn't pick up real credentials.
-	testutil.Setup(t)
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":    false,
-			"error": "invalid_auth",
-		})
-	}))
-	defer server.Close()
-
-	botClient := client.NewWithConfig(server.URL, "bad-token", nil)
-	opts := &meOptions{}
-
-	err := runMe(opts, botClient, nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no bot or user token authenticated")
-}
-
-func TestRunMe_BothClientsAuthFailed(t *testing.T) {
-	// Both clients are non-nil and both auth.test calls return invalid_auth.
-	// Distinct from the *_BotNil / *_AuthFailed variants — exercises the
-	// path through both AuthTest calls before the both-nil check.
-	testutil.Setup(t)
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":    false,
-			"error": "invalid_auth",
-		})
-	}))
-	defer server.Close()
-
-	botClient := client.NewWithConfig(server.URL, "bad-bot-token", nil)
-	userClient := client.NewWithConfig(server.URL, "bad-user-token", nil)
-	opts := &meOptions{}
-
-	err := runMe(opts, botClient, userClient)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no bot or user token authenticated")
+// TestTokenClients_IgnoreTheTokenChoice pins me to the per-token builders:
+// client.New follows --as-user, which made the bot line show the user token.
+func TestTokenClients_IgnoreTheTokenChoice(t *testing.T) {
+	assert.Equal(t, reflect.ValueOf(client.NewBotClient).Pointer(), reflect.ValueOf(tokenClients.bot).Pointer())
+	assert.Equal(t, reflect.ValueOf(client.NewUserClient).Pointer(), reflect.ValueOf(tokenClients.user).Pointer())
 }
 
 func TestNewCmd_NoTokens_ReturnsError(t *testing.T) {
+	// Hermetic empty keyring (file backend, temp HOME), so no real token is read.
 	testutil.Setup(t)
 
 	cmd := NewCmd()
@@ -186,27 +154,4 @@ func TestNewCmd_NoTokens_ReturnsError(t *testing.T) {
 	err := cmd.Execute()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no bot or user token authenticated")
-}
-
-func TestRunMe_BotWithoutBotID(t *testing.T) {
-	// Some tokens may not have a bot_id
-	testutil.Setup(t)
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":      true,
-			"team":    "Test Workspace",
-			"user":    "legacy-bot",
-			"team_id": "T123456",
-			"user_id": "U123456",
-		})
-	}))
-	defer server.Close()
-
-	botClient := client.NewWithConfig(server.URL, "xoxb-test", nil)
-	opts := &meOptions{}
-
-	err := runMe(opts, botClient, nil)
-	require.NoError(t, err)
 }
