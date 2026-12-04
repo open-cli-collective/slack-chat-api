@@ -74,7 +74,7 @@ func runShow(opts *showOptions) error {
 	// config.yml's workspace describes the default credentials, not a
 	// --profile bundle.
 	workspace := cfg.Workspace
-	if keychain.Profile() != "" {
+	if st.Profiled() {
 		workspace = ""
 	}
 	backend, src := st.Backend()

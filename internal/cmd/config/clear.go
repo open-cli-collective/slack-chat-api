@@ -34,9 +34,6 @@ Idempotent and non-interactive.`,
 }
 
 func runClear(opts *clearOptions) error {
-	if opts.all && keychain.Profile() != "" {
-		return fmt.Errorf("--all also removes config.yml, which belongs to the default credentials; clear a profile without --all")
-	}
 	// No-migration open: clear is the §1.8 conflict remediation ("run
 	// config clear then re-run"). Running migration first would return
 	// ErrMigrationConflict before we could delete the keyring entry.
@@ -45,6 +42,9 @@ func runClear(opts *clearOptions) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
+	if opts.all && st.Profiled() {
+		return fmt.Errorf("--all also removes config.yml, which belongs to the default credentials; clear a profile without --all")
+	}
 
 	removed, err := st.Clear()
 	if err != nil {

@@ -47,11 +47,17 @@ var allowedKeys = []string{KeyBotToken, KeyUserToken, KeyAppConfigToken, KeyAppT
 // always Close. It carries the resolved ref so callers can report it in
 // `config show` / errors without re-deriving it (§1.12: ref is not secret).
 type Store struct {
-	cs      *credstore.Store
-	service string
-	profile string
-	ref     string
+	cs       *credstore.Store
+	service  string
+	profile  string
+	ref      string
+	profiled bool
 }
+
+// Profiled reports whether the store holds a --profile bundle rather than
+// config.yml's own credentials. config.yml and its workspace describe only
+// the latter, so commands that read or write config.yml ask this.
+func (s *Store) Profiled() bool { return s.profiled }
 
 // Open resolves the authoritative credential_ref from config.yml (§1.3 —
 // the service/profile are parsed, never assumed), opens the backing
@@ -84,7 +90,12 @@ func open(overwrite, runMigration bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openWith(cfg, overwrite, runMigration && !profiled)
+	st, err := openWith(cfg, overwrite, runMigration && !profiled)
+	if err != nil {
+		return nil, err
+	}
+	st.profiled = profiled
+	return st, nil
 }
 
 // OpenRef opens a store against an explicit ref instead of config.yml's
@@ -101,12 +112,18 @@ func OpenRef(ref string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	profiled := false
 	if ref != "" {
 		cfg.CredentialRef = ref
-	} else if _, err := applyProfile(cfg); err != nil {
+	} else if profiled, err = applyProfile(cfg); err != nil {
 		return nil, err
 	}
-	return openWith(cfg, false, false)
+	st, err := openWith(cfg, false, false)
+	if err != nil {
+		return nil, err
+	}
+	st.profiled = profiled
+	return st, nil
 }
 
 // openWith is the seam unit tests drive with an injected config (e.g. a

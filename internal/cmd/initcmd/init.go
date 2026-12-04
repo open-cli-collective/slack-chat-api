@@ -180,8 +180,8 @@ func runInit(opts *initOptions) error {
 	// config.yml describes the default credentials, so a --profile run
 	// stores its tokens and leaves the file alone.
 	profileFlag := ""
-	if p := keychain.Profile(); p != "" {
-		profileFlag = " --profile " + p
+	if st.Profiled() {
+		profileFlag = " --profile " + keychain.Profile()
 	} else {
 		cfg, err := appconfig.LoadForRuntime()
 		if err != nil {
@@ -196,7 +196,11 @@ func runInit(opts *initOptions) error {
 	}
 
 	output.Println()
-	output.Println("Configuration saved. Try it out:")
+	if profileFlag != "" {
+		output.Printf("Profile %s saved. Try it out:\n", keychain.Profile())
+	} else {
+		output.Println("Configuration saved. Try it out:")
+	}
 	if botToken != "" {
 		output.Printf("  slck%s channels list\n", profileFlag)
 	}

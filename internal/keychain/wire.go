@@ -63,7 +63,11 @@ var (
 // config.yml's ref. A profile that cannot be a ref segment is refused.
 func SetProfile(profile string) error {
 	if profile != "" {
-		if _, _, err := credstore.ParseRef("slack-chat-api/" + profile); err != nil {
+		service, _, err := credstore.ParseRef(config.DefaultCredentialRef)
+		if err == nil {
+			_, _, err = credstore.ParseRef(service + "/" + profile)
+		}
+		if err != nil {
 			return fmt.Errorf("--profile %q: %w", profile, err)
 		}
 	}
@@ -73,8 +77,8 @@ func SetProfile(profile string) error {
 	return nil
 }
 
-// Profile returns the profile --profile selected, or "" for config.yml's
-// credential_ref.
+// Profile returns the name --profile selected, or "" when it was not given.
+// Whether a store holds config.yml's own credentials is Store.Profiled.
 func Profile() string {
 	profileMu.RLock()
 	defer profileMu.RUnlock()
@@ -82,7 +86,9 @@ func Profile() string {
 }
 
 // applyProfile points cfg at the selected profile's bundle under the same
-// keyring service. It reports whether a profile was applied.
+// keyring service. It reports whether that bundle is another than
+// config.yml's own, so --profile naming the configured profile behaves
+// exactly like no --profile.
 func applyProfile(cfg *config.Config) (bool, error) {
 	p := Profile()
 	if p == "" {
@@ -92,6 +98,10 @@ func applyProfile(cfg *config.Config) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("invalid credential_ref %q: %w", cfg.CredentialRef, err)
 	}
-	cfg.CredentialRef = service + "/" + p
+	ref := service + "/" + p
+	if ref == cfg.CredentialRef {
+		return false, nil
+	}
+	cfg.CredentialRef = ref
 	return true, nil
 }

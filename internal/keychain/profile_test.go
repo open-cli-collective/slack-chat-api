@@ -117,3 +117,51 @@ func TestProfileSkipsTheLegacyMigration(t *testing.T) {
 		t.Fatalf("legacy token migrated into the profile bundle")
 	}
 }
+
+// TestProfileNamingTheConfiguredOneIsNoProfile: --profile default against
+// config.yml's own slack-chat-api/default opens the same store as no flag,
+// so the legacy migration still runs and the store is not Profiled.
+func TestProfileNamingTheConfiguredOneIsNoProfile(t *testing.T) {
+	testutil.Setup(t)
+	writeLegacyFile(t, map[string]string{"api_token": botTok})
+	useProfile(t, "default")
+
+	st, err := Open()
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if st.Ref() != appconfig.DefaultCredentialRef || st.Profiled() || !st.HasBotToken() {
+		t.Fatalf("Ref=%q Profiled=%v HasBotToken=%v; want the configured store with the migrated token",
+			st.Ref(), st.Profiled(), st.HasBotToken())
+	}
+}
+
+// TestStoreProfiled: only a bundle other than config.yml's own is Profiled,
+// and an explicit --ref never is.
+func TestStoreProfiled(t *testing.T) {
+	testutil.Setup(t)
+	cases := []struct {
+		name, profile string
+		open          func() (*Store, error)
+		want          bool
+	}{
+		{"no profile", "", Open, false},
+		{"another profile", "ci", Open, true},
+		{"another profile, OpenRef", "ci", func() (*Store, error) { return OpenRef("") }, true},
+		{"explicit ref", "", func() (*Store, error) { return OpenRef("slack-chat-api/other") }, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			useProfile(t, c.profile)
+			st, err := c.open()
+			if err != nil {
+				t.Fatalf("open: %v", err)
+			}
+			defer func() { _ = st.Close() }()
+			if st.Profiled() != c.want {
+				t.Fatalf("Profiled=%v want %v", st.Profiled(), c.want)
+			}
+		})
+	}
+}

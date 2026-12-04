@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,4 +180,21 @@ func TestRunClear_Profile(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = def.Close() }()
 	assert.True(t, def.HasBotToken(), "clearing the profile removed the default bundle's token")
+}
+
+// TestRunClear_ProfileNamingTheConfiguredOne: --profile default is config.yml's
+// own bundle, so --all is allowed and removes config.yml as without a flag.
+func TestRunClear_ProfileNamingTheConfiguredOne(t *testing.T) {
+	testutil.Setup(t)
+	require.NoError(t, keychain.SetProfile("default"))
+	t.Cleanup(func() { _ = keychain.SetProfile("") })
+	cfg := &appconfig.Config{CredentialRef: appconfig.DefaultCredentialRef}
+	require.NoError(t, cfg.Save())
+
+	_, err := captureOutput(t, func() error { return runClear(&clearOptions{all: true}) })
+	require.NoError(t, err)
+	path, err := appconfig.Path()
+	require.NoError(t, err)
+	_, err = os.Stat(path)
+	assert.True(t, errors.Is(err, os.ErrNotExist), "config.yml kept: %v", err)
 }
