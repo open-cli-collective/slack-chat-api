@@ -177,24 +177,35 @@ func runInit(opts *initOptions) error {
 	// init relocation gate above has reconciled or aborted, so soft-degrade
 	// is moot — but routing through LoadForRuntime keeps the read pattern
 	// uniform and the contract harder to misuse.
-	cfg, err := appconfig.LoadForRuntime()
-	if err != nil {
-		return err
-	}
-	if workspace != "" {
-		cfg.Workspace = workspace
-	}
-	if err := cfg.Save(); err != nil {
-		return err
+	// config.yml describes the default credentials, so a --profile run
+	// stores its tokens and leaves the file alone.
+	profileFlag := ""
+	if st.Profiled() {
+		profileFlag = " --profile " + keychain.Profile()
+	} else {
+		cfg, err := appconfig.LoadForRuntime()
+		if err != nil {
+			return err
+		}
+		if workspace != "" {
+			cfg.Workspace = workspace
+		}
+		if err := cfg.Save(); err != nil {
+			return err
+		}
 	}
 
 	output.Println()
-	output.Println("Configuration saved. Try it out:")
+	if profileFlag != "" {
+		output.Printf("Profile %s saved. Try it out:\n", keychain.Profile())
+	} else {
+		output.Println("Configuration saved. Try it out:")
+	}
 	if botToken != "" {
-		output.Println("  slck channels list")
+		output.Printf("  slck%s channels list\n", profileFlag)
 	}
 	if userToken != "" {
-		output.Println("  slck search messages \"hello\"")
+		output.Printf("  slck%s search messages \"hello\"\n", profileFlag)
 	}
 	return nil
 }

@@ -43,6 +43,10 @@ var asBot bool
 // empty --backend ("") is distinct from "no flag supplied".
 var backendFlag string
 
+// profileFlag is --profile: the credential bundle under config.yml's keyring
+// service that this run uses instead of config.yml's own.
+var profileFlag string
+
 var rootCmd = &cobra.Command{
 	Use:   "slck",
 	Short: "A CLI tool for interacting with Slack",
@@ -54,6 +58,10 @@ and other Slack workspace operations.
 Configure credentials with:
   slck init
   slck set-credential --key bot_token --stdin   (e.g. via 'op read | ...')
+
+A second set of credentials, such as another app's bot, lives under a
+profile: store it with --profile <name> on init or set-credential, and use
+it with --profile <name> on any command.
 
 Credentials are stored in the OS keyring; secret material (tokens) is
 never read from environment variables or config files at runtime — env
@@ -81,8 +89,29 @@ config.yml so users on headless / non-default platforms can opt in.`,
 			client.SetAsUser(true)
 		}
 
+		if err := WireProfileSelection(cmd); err != nil {
+			return err
+		}
 		return WireBackendSelection(cmd)
 	},
+}
+
+// WireProfileSelection records --profile for every keychain open in this
+// run. watch keeps one set of followed messages and one listener per
+// machine, so it refuses a profile rather than mix two workspaces' state.
+func WireProfileSelection(cmd *cobra.Command) error {
+	profile := ""
+	if f := cmd.Flag("profile"); f != nil {
+		profile = f.Value.String()
+	}
+	if profile != "" {
+		for c := cmd; c != nil; c = c.Parent() {
+			if c.Name() == "watch" && c.Parent() == cmd.Root() {
+				return fmt.Errorf("slck watch does not take --profile: it follows messages with the default credentials only")
+			}
+		}
+	}
+	return keychain.SetProfile(profile)
 }
 
 // WireBackendSelection validates the user-supplied --backend flag (eagerly,
@@ -155,6 +184,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&asUser, "as-user", false, "Use user token")
 	rootCmd.PersistentFlags().BoolVar(&asBot, "as-bot", false, "Use bot token")
 	rootCmd.PersistentFlags().StringVar(&backendFlag, credstore.BackendFlagName, "", credstore.BackendFlagUsage())
+	rootCmd.PersistentFlags().StringVar(&profileFlag, "profile", "", "Use the credentials stored under this profile (slack-chat-api/<profile>) instead of the configured ones")
 
 	// Set custom version template to include commit and build date
 	rootCmd.SetVersionTemplate("slck " + version.Info() + "\n")

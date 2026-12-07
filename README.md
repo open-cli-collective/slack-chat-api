@@ -418,6 +418,26 @@ op read 'op://Personal/slck/user_token' | slck set-credential --key user_token -
 Replace the `op://…` references with your own 1Password secret references.
 Re-run only when the token rotates.
 
+### Profiles: a second set of credentials
+
+`--profile <name>` makes a command use the credentials stored under
+`slack-chat-api/<name>` instead of the ones `config.yml` names, for example a
+shared app's bot beside your own:
+
+```bash
+op read 'op://Team/release-bot/bot_token' | slck --profile release set-credential --key bot_token --stdin
+slck --profile release me
+slck --profile release messages send C1234567890 "Release cut"
+```
+
+Each profile holds its own `bot_token`, `user_token`, `app_config_token` and
+`app_token`; nothing falls back to the default set. `init --profile` stores
+the tokens and leaves `config.yml`, which describes the default set, as it
+is. `set-credential` takes `--ref` or `--profile`, not both. `config clear
+--profile <name>` removes that profile's credentials and refuses `--all`.
+`slck watch` keeps one set of followed messages per machine and refuses
+`--profile`. A profile name uses letters, digits, `_` and `-`.
+
 ### Required Scopes
 
 The manifest above includes these scopes:
@@ -506,6 +526,7 @@ These flags are available on all commands:
 | `--no-color` | | `false` | Disable colored output |
 | `--as-user` | | `false` | Use user token |
 | `--as-bot` | | `false` | Use bot token |
+| `--profile` | | | Use the credentials stored under this profile (`slack-chat-api/<profile>`); see [Profiles](#profiles-a-second-set-of-credentials) |
 | `--version` | `-v` | | Show version information |
 | `--help` | `-h` | | Show help for any command |
 
@@ -1003,7 +1024,7 @@ Ingress is at the top level, not under `config`:
 | Command | Flags | Description |
 |---------|-------|-------------|
 | `slck init` | `--bot-token-from-env`, `--user-token-from-env`, `--bot-token-stdin`, `--overwrite`, `--no-verify` | Guided setup; stores into the keyring |
-| `slck set-credential` | `--key`, `--stdin`, `--from-env`, `--ref` | Set one credential (stdin/env only): `bot_token`, `user_token` or `app_config_token` |
+| `slck set-credential` | `--key`, `--stdin`, `--from-env`, `--ref` (or the global `--profile`) | Set one credential (stdin/env only): `bot_token`, `user_token` or `app_config_token` |
 
 `config` subcommands (none accept a secret value):
 

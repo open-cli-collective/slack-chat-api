@@ -71,6 +71,9 @@ func run(opts *options) error {
 		return fmt.Errorf("empty secret value rejected")
 	}
 
+	if opts.ref != "" && keychain.Profile() != "" {
+		return fmt.Errorf("use --ref or --profile, not both")
+	}
 	st, err := keychain.OpenRef(opts.ref)
 	if err != nil {
 		return err
