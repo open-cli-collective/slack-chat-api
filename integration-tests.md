@@ -36,6 +36,7 @@ In **OAuth & Permissions**, add these **Bot Token Scopes**:
 | `team:read` | Get workspace info | Part 2 |
 | `chat:write` | Send, update, delete messages | Part 3 |
 | `reactions:write` | Add/remove reactions | Part 3 |
+| `reactions:read` | List who reacted | Part 3 |
 | `pins:read` | List pinned messages | Part 3 |
 | `pins:write` | Pin and unpin messages | Part 3 |
 | `channels:manage` | Create, archive, set topic/purpose, invite | Parts 4 & 5 |
@@ -196,8 +197,10 @@ Using **TS₁** from step 3.1:
 | 2 | `slck messages react $TEST_CHANNEL_ID <TS₁> :heart:` | "Added :heart: reaction" (colons stripped) |
 | 3 | `slck messages react $TEST_CHANNEL_ID <TS₁> thumbsup` | "Already reacted with :thumbsup:" (idempotent, exit 0) |
 | 4 | `slck messages history $TEST_CHANNEL_ID --limit 5` | TS₁ line is followed by an indented `reactions: :+1: 1 (<you>), :heart: 1 (<you>)` line (Slack reports thumbsup as `+1`) |
-| 5 | `slck messages unreact $TEST_CHANNEL_ID <TS₁> thumbsup` | "Removed :thumbsup: reaction" |
-| 6 | `slck messages unreact $TEST_CHANNEL_ID <TS₁> heart` | "Removed :heart: reaction" |
+| 5 | `slck messages reactions $TEST_CHANNEL_ID <TS₁>` | `REACTION \| COUNT \| USER_ID \| USER` header, then `+1 \| 1 \| <your user id> \| <you>` and `heart \| 1 \| <your user id> \| <you>` |
+| 6 | `slck messages unreact $TEST_CHANNEL_ID <TS₁> thumbsup` | "Removed :thumbsup: reaction" |
+| 7 | `slck messages unreact $TEST_CHANNEL_ID <TS₁> heart` | "Removed :heart: reaction" |
+| 8 | `slck messages reactions $TEST_CHANNEL_ID <TS₁>` | "No reactions on message <TS₁> in $TEST_CHANNEL_ID" |
 
 ### 3.3a Pins
 
