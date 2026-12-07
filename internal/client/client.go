@@ -831,6 +831,32 @@ func (c *Client) RemoveReaction(channel, timestamp, name string) error {
 	return err
 }
 
+// GetReactions returns the reactions on a message, with full set so Slack
+// returns every reaction. Each reaction's users may not list everyone who
+// reacted, but always lists the token's own user when they did; Count is
+// the full number.
+func (c *Client) GetReactions(channel, timestamp string) ([]Reaction, error) {
+	params := url.Values{}
+	params.Set("channel", channel)
+	params.Set("timestamp", timestamp)
+	params.Set("full", "true")
+
+	body, err := c.get("reactions.get", params)
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		Message struct {
+			Reactions []Reaction `json:"reactions"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, err
+	}
+	return result.Message.Reactions, nil
+}
+
 // ListEmoji returns a map of custom emoji names to their URLs.
 // Aliases have URLs prefixed with "alias:".
 func (c *Client) ListEmoji() (map[string]string, error) {

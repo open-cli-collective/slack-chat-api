@@ -473,7 +473,7 @@ The **extended manifest** (see the collapsible section above) adds these capabil
 | `users:read.email` | Include email addresses in user lookup output |
 | `usergroups:read` | Resolve `@subteam` / user-group mentions |
 | `app_mentions:read` | Receive @-mention events (needed for event subscriptions) |
-| `reactions:read` | List reactions on a message |
+| `reactions:read` | List who reacted to a message: `slck messages reactions` |
 | `pins:read` / `pins:write` | List, add and remove pinned messages: `slck pins list/add/remove` |
 | Other `*:read` scopes (`bookmarks`, `reminders`, `links`, `lists`, `calls`, `dnd`, `metadata.message`, `remote_files`) | Read-only access to those domains; mostly forward-compat for commands that may use them |
 
@@ -708,6 +708,9 @@ slck messages read C1234567890/1234567890.123456
 # Add/remove reactions
 slck messages react C1234567890 1234567890.123456 thumbsup
 slck messages unreact C1234567890 1234567890.123456 thumbsup
+
+# List who reacted, one row per reaction and user, with user ids
+slck messages reactions C1234567890 1234567890.123456
 ```
 
 #### Messages Command Reference
@@ -722,6 +725,7 @@ slck messages unreact C1234567890 1234567890.123456 thumbsup
 | `read <message-ref>` | `--limit` | Read the thread for a message ref |
 | `react <channel> <ts> <emoji>` | | Add reaction |
 | `unreact <channel> <ts> <emoji>` | | Remove reaction |
+| `reactions <channel> <ts>` | | List who reacted, by user id (`REACTION \| COUNT \| USER_ID \| USER`) |
 
 `history`, `thread` and `read` print each message's reactions on an indented line under it, with each emoji's count and the names of the users who reacted:
 
