@@ -386,6 +386,25 @@ func TestRenderMessage_TextWithALinkDuplicatingRichTextIsDropped(t *testing.T) {
 	assert.Equal(t, "**xbx** waits for approval ([its waiting run](https://example.com/runs/900)); see <https://example.com/docs>", got.Body)
 }
 
+// Any scheme counts, and a URL whose & the text field escapes matches the
+// one rich text carries as typed.
+func TestRenderMessage_TextWithOtherLinksDuplicatingRichTextIsDropped(t *testing.T) {
+	blocks := mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
+		{"type":"text","text":"write "},
+		{"type":"link","url":"mailto:ops@example.com","text":"ops"},
+		{"type":"text","text":" or see "},
+		{"type":"link","url":"https://example.com/runs?id=900&tab=logs","text":"the logs"}
+	]}]}]`)
+	got := RenderMessage(MessageContent{Text: "write <mailto:ops@example.com|ops> or see <https://example.com/runs?id=900&amp;tab=logs|the logs>", Blocks: blocks}, nil)
+	assert.Equal(t, "write [ops](mailto:ops@example.com) or see [the logs](https://example.com/runs?id=900&tab=logs)", got.Body)
+}
+
+func TestRenderMessage_MentionsAreNotLinks(t *testing.T) {
+	if got := linkKey("ask <@U123> in <#C456> <!here>"); got != "ask <@U123> in <#C456> <!here>" {
+		t.Fatalf("linkKey = %q", got)
+	}
+}
+
 func TestRenderMessage_TextLinkingElsewhereIsKept(t *testing.T) {
 	blocks := mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
 		{"type":"link","url":"https://example.com/a","text":"the run"}

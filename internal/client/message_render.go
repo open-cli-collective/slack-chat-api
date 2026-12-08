@@ -159,9 +159,11 @@ func dupKeys(s string) [2]string {
 }
 
 var (
-	mrkdwnLink   = regexp.MustCompile(`<(https?://[^|>\s]+)\|([^>]*)>`)
-	mrkdwnBare   = regexp.MustCompile(`<(https?://[^|>\s]+)>`)
-	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\((https?://[^)\s]+)\)`)
+	// A link has a scheme, which also keeps Slack's <@U...>, <#C...> and
+	// <!...> tokens out.
+	mrkdwnLink   = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9+.-]*:[^|>\s]+)\|([^>]*)>`)
+	mrkdwnBare   = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9+.-]*:[^|>\s]+)>`)
+	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([a-zA-Z][a-zA-Z0-9+.-]*:[^)\s]+)\)`)
 )
 
 // linkKey writes each link as its label and its URL, so the text field's
