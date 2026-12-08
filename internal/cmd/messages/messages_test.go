@@ -2814,3 +2814,35 @@ func TestRunRead_RendersReactions(t *testing.T) {
 	assert.Contains(t, out, "alice: Ship it?\n\treactions: :+1: 2 (alice, bob), :eyes: 1 (bob)\n")
 	assert.Equal(t, 1, strings.Count(out, "reactions:"))
 }
+
+func TestRunThread_TableListsEachMessageWithItsTSAndUserID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/conversations.replies":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok": true,
+				"messages": []map[string]interface{}{
+					{"ts": "1234567890.123456", "user": "U001", "text": "Ship it?"},
+					{"ts": "1234567890.123457", "user": "U002", "text": "not yet:\nthe tenant | slug is wrong"},
+					{"ts": "1234567890.123458", "bot_id": "B001", "username": "deploy-bot", "text": "posted"},
+				},
+			})
+		case "/users.info":
+			mockUserInfoHandler(w, r)
+		}
+	}))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	prev := output.OutputFormat
+	output.OutputFormat = output.FormatTable
+	t.Cleanup(func() { output.OutputFormat = prev })
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runThread("C123", "1234567890.123456", &threadOptions{limit: 100}, c))
+	})
+
+	assert.Equal(t, "TS | USER_ID | USER | TEXT\n"+
+		"1234567890.123456 | U001 | alice | Ship it?\n"+
+		"1234567890.123457 | U002 | bob | not yet: the tenant ¦ slug is wrong\n"+
+		"1234567890.123458 | - | deploy-bot | posted\n", out)
+}

@@ -701,6 +701,7 @@ slck messages history C1234567890 --latest 1234567890.000000  # Before this time
 slck messages thread C1234567890 1234567890.123456
 slck messages thread C1234567890 1234567890.123456 --limit 50
 slck messages thread C1234567890 1234567890.123456 --since 1234567890.000000  # Only newer replies
+slck messages thread C1234567890 1234567890.123456 -o table  # TS | USER_ID | USER | TEXT, one row per message
 
 # Read the thread for a message ref (as printed by search)
 slck messages read C1234567890/1234567890.123456
@@ -721,7 +722,7 @@ slck messages reactions C1234567890 1234567890.123456
 | `update <channel> <ts> <text>` | `--blocks`, `--simple` | Update a message |
 | `delete <channel> <ts>` | `--force` | Delete a message (prompts for confirmation) |
 | `history <channel>` | `--limit`, `--oldest`, `--latest` | Get channel history |
-| `thread <channel> <ts>` | `--limit`, `--since` | Get thread replies |
+| `thread <channel> <ts>` | `--limit`, `--since` | Get thread replies; with `-o table`, one row per message: `TS \| USER_ID \| USER \| TEXT` |
 | `read <message-ref>` | `--limit` | Read the thread for a message ref |
 | `react <channel> <ts> <emoji>` | | Add reaction |
 | `unreact <channel> <ts> <emoji>` | | Remove reaction |

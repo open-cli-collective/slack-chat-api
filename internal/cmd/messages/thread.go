@@ -20,7 +20,14 @@ func newThreadCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "thread <channel> <thread-ts>",
 		Short: "Get thread replies",
-		Args:  cobra.ExactArgs(2),
+		Long: `Get a thread's messages: its parent, then its replies.
+
+With --output table, each message is one row of a pipe-delimited table
+(TS | USER_ID | USER | TEXT): its ts, its author's user id ("-" when a bot
+or app posted without one), the author's name, and the whole text on one
+line, with newlines as spaces and "|" as "¦". Reactions and files are left
+out of the table.`,
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runThread(args[0], args[1], opts, nil)
 		},
@@ -64,7 +71,12 @@ func runThread(channel, threadTS string, opts *threadOptions, c *client.Client) 
 	return nil
 }
 
-// renderMessageList prints the messages as render.MessageList formats them.
+// renderMessageList prints the messages as render.MessageList formats them,
+// or as a table of render.MessageRows under --output table.
 func renderMessageList(messages []client.Message, resolver *client.UserResolver) {
+	if output.OutputFormat == output.FormatTable {
+		output.SearchTable(render.MessageHeaders, render.MessageRows(messages, resolver), 0)
+		return
+	}
 	output.Printf("%s", render.MessageList(messages, resolver))
 }
