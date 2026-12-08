@@ -373,3 +373,42 @@ func TestRenderMessage_TextDuplicatesRichTextWhateverItsEscapesAndMarkers(t *tes
 		})
 	}
 }
+
+func TestRenderMessage_TextWithALinkDuplicatingRichTextIsDropped(t *testing.T) {
+	blocks := mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
+		{"type":"text","text":"xbx","style":{"bold":true}},
+		{"type":"text","text":" waits for approval ("},
+		{"type":"link","url":"https://example.com/runs/900","text":"its waiting run"},
+		{"type":"text","text":"); see "},
+		{"type":"link","url":"https://example.com/docs"}
+	]}]}]`)
+	got := RenderMessage(MessageContent{Text: "*xbx* waits for approval (<https://example.com/runs/900|its waiting run>); see <https://example.com/docs>", Blocks: blocks}, nil)
+	assert.Equal(t, "**xbx** waits for approval ([its waiting run](https://example.com/runs/900)); see <https://example.com/docs>", got.Body)
+}
+
+// Any scheme counts, and a URL whose & the text field escapes matches the
+// one rich text carries as typed.
+func TestRenderMessage_TextWithOtherLinksDuplicatingRichTextIsDropped(t *testing.T) {
+	blocks := mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
+		{"type":"text","text":"write "},
+		{"type":"link","url":"mailto:ops@example.com","text":"ops"},
+		{"type":"text","text":" or see "},
+		{"type":"link","url":"https://example.com/runs?id=900&tab=logs","text":"the logs"}
+	]}]}]`)
+	got := RenderMessage(MessageContent{Text: "write <mailto:ops@example.com|ops> or see <https://example.com/runs?id=900&amp;tab=logs|the logs>", Blocks: blocks}, nil)
+	assert.Equal(t, "write [ops](mailto:ops@example.com) or see [the logs](https://example.com/runs?id=900&tab=logs)", got.Body)
+}
+
+func TestRenderMessage_MentionsAreNotLinks(t *testing.T) {
+	if got := linkKey("ask <@U123> in <#C456> <!here>"); got != "ask <@U123> in <#C456> <!here>" {
+		t.Fatalf("linkKey = %q", got)
+	}
+}
+
+func TestRenderMessage_TextLinkingElsewhereIsKept(t *testing.T) {
+	blocks := mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
+		{"type":"link","url":"https://example.com/a","text":"the run"}
+	]}]}]`)
+	got := RenderMessage(MessageContent{Text: "<https://example.com/b|the run>", Blocks: blocks}, nil)
+	assert.Equal(t, "<https://example.com/b|the run>\n[the run](https://example.com/a)", got.Body)
+}
