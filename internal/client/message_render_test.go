@@ -332,3 +332,44 @@ func TestNormalizeWhitespace(t *testing.T) {
 	assert.Equal(t, "", normalizeWhitespace("   \t\n  "))
 	assert.Equal(t, "", normalizeWhitespace(""))
 }
+
+func TestRenderMessage_StyledTextDuplicatingRichTextIsDropped(t *testing.T) {
+	// Slack's text field carries mrkdwn and escapes <, > and &; the rich
+	// text it mirrors renders in Markdown with those characters as typed.
+	blocks := mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
+		{"type":"text","text":"note","style":{"italic":true}},
+		{"type":"text","text":" the slug is "},
+		{"type":"text","text":"acme-bank","style":{"bold":true}},
+		{"type":"text","text":", "},
+		{"type":"text","text":"not acme","style":{"strike":true}},
+		{"type":"text","text":" & a < b"}
+	]}]}]`)
+	got := RenderMessage(MessageContent{Text: "_note_ the slug is *acme-bank*, ~not acme~ &amp; a &lt; b", Blocks: blocks}, nil)
+	assert.Equal(t, "*note* the slug is **acme-bank**, ~~not acme~~ & a < b", got.Body)
+}
+
+func TestRenderMessage_TextThatDiffersFromRichTextIsKept(t *testing.T) {
+	blocks := mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
+		{"type":"text","text":"acme-bank","style":{"bold":true}}
+	]}]}]`)
+	got := RenderMessage(MessageContent{Text: "acme", Blocks: blocks}, nil)
+	assert.Equal(t, "acme\n**acme-bank**", got.Body)
+}
+
+func TestRenderMessage_TextDuplicatesRichTextWhateverItsEscapesAndMarkers(t *testing.T) {
+	richText := func(text string) []Block {
+		raw, err := json.Marshal(text)
+		require.NoError(t, err)
+		return mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":`+string(raw)+`}]}]}]`)
+	}
+	for _, c := range []struct{ name, text, typed string }{
+		{"greater than", "a &gt; b", "a > b"},
+		{"an entity someone typed", "type &amp;lt; for <", "type &lt; for <"},
+		{"markers in words", "the snake_case name and 2*3", "the snake_case name and 2*3"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := RenderMessage(MessageContent{Text: c.text, Blocks: richText(c.typed)}, nil)
+			assert.Equal(t, c.typed, got.Body)
+		})
+	}
+}
