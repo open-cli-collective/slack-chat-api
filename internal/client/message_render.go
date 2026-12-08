@@ -120,33 +120,40 @@ func RenderMessage(c MessageContent, resolver MentionResolver) RenderedMessage {
 // case where Slack's text fallback is the joined rendering of every
 // block.
 func textDuplicatesAnyPiece(text string, pieces []string) bool {
-	norm := dupKey(text)
-	if norm == "" {
+	keys := dupKeys(text)
+	if keys[0] == "" {
 		return true
 	}
-	for _, p := range pieces {
-		if dupKey(p) == norm {
-			return true
+	candidates := make([]string, 0, len(pieces)+1)
+	candidates = append(candidates, pieces...)
+	for _, p := range append(candidates, strings.Join(pieces, "\n")) {
+		for _, k := range dupKeys(p) {
+			if k == keys[0] || k == keys[1] {
+				return true
+			}
 		}
 	}
-	return dupKey(strings.Join(pieces, "\n")) == norm
+	return false
 }
 
-// dupKey is what textDuplicatesAnyPiece compares: s with its whitespace
-// normalized, its style markers left out and the three characters Slack's
-// text field escapes unescaped. The text field writes styles in mrkdwn
-// (*bold*, _italic_, ~strike~) while rich text renders in Markdown
+// dupKeys is what textDuplicatesAnyPiece compares: s with its whitespace
+// normalized and its style markers left out, as written and with the three
+// characters Slack escapes unescaped. The text field writes styles in
+// mrkdwn (*bold*, _italic_, ~strike~) while rich text renders in Markdown
 // (**bold**, *italic*, ~~strike~~), so the same styled message would
-// otherwise never match its blocks and print twice.
-func dupKey(s string) string {
-	s = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
-	s = strings.Map(func(r rune) rune {
-		if strings.ContainsRune("*_~`", r) {
-			return -1
-		}
-		return r
-	}, s)
-	return normalizeWhitespace(s)
+// otherwise never match its blocks and print twice. The text field and
+// mrkdwn pieces escape <, > and &, and rich text carries them as typed, so
+// a match on either form counts, including an entity someone typed.
+func dupKeys(s string) [2]string {
+	strip := func(s string) string {
+		return normalizeWhitespace(strings.Map(func(r rune) rune {
+			if strings.ContainsRune("*_~`", r) {
+				return -1
+			}
+			return r
+		}, s))
+	}
+	return [2]string{strip(s), strip(strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s))}
 }
 
 func normalizeWhitespace(s string) string {

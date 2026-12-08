@@ -355,3 +355,21 @@ func TestRenderMessage_TextThatDiffersFromRichTextIsKept(t *testing.T) {
 	got := RenderMessage(MessageContent{Text: "acme", Blocks: blocks}, nil)
 	assert.Equal(t, "acme\n**acme-bank**", got.Body)
 }
+
+func TestRenderMessage_TextDuplicatesRichTextWhateverItsEscapesAndMarkers(t *testing.T) {
+	richText := func(text string) []Block {
+		raw, err := json.Marshal(text)
+		require.NoError(t, err)
+		return mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":`+string(raw)+`}]}]}]`)
+	}
+	for _, c := range []struct{ name, text, typed string }{
+		{"greater than", "a &gt; b", "a > b"},
+		{"an entity someone typed", "type &amp;lt; for <", "type &lt; for <"},
+		{"markers in words", "the snake_case name and 2*3", "the snake_case name and 2*3"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := RenderMessage(MessageContent{Text: c.text, Blocks: richText(c.typed)}, nil)
+			assert.Equal(t, c.typed, got.Body)
+		})
+	}
+}
