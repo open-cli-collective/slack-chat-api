@@ -32,6 +32,9 @@ Returns whatever Slack's conversations.replies returns for the ref. When the ref
 points at a thread parent, that's the parent plus all replies. Some channels
 require user-token semantics; pair with --as-user when search returned the ref.
 
+With --output table, each message is one row of a pipe-delimited table
+(TS | USER_ID | USER | TEXT), as 'slck messages thread' prints it.
+
 Examples:
   slck messages read C02DF3BEUGN/1777469221.721439
   slck --as-user messages read C02DF3BEUGN/1777469221.721439`,
@@ -67,7 +70,7 @@ func runRead(input string, opts *readOptions, c *client.Client) error {
 		return err
 	}
 
-	if len(messages) == 0 {
+	if len(messages) == 0 && output.OutputFormat != output.FormatTable {
 		output.Println("No messages found for ref")
 		return nil
 	}
