@@ -705,6 +705,7 @@ slck messages thread C1234567890 1234567890.123456 -o table  # TS | USER_ID | US
 
 # Read the thread for a message ref (as printed by search)
 slck messages read C1234567890/1234567890.123456
+slck messages read C1234567890/1234567890.123456 -o table  # TS | USER_ID | USER | TEXT
 
 # Add/remove reactions
 slck messages react C1234567890 1234567890.123456 thumbsup
@@ -723,12 +724,12 @@ slck messages reactions C1234567890 1234567890.123456
 | `delete <channel> <ts>` | `--force` | Delete a message (prompts for confirmation) |
 | `history <channel>` | `--limit`, `--oldest`, `--latest` | Get channel history |
 | `thread <channel> <ts>` | `--limit`, `--since` | Get thread replies; with `-o table`, one row per message: `TS \| USER_ID \| USER \| TEXT` |
-| `read <message-ref>` | `--limit` | Read the thread for a message ref |
+| `read <message-ref>` | `--limit` | Read the thread for a message ref; `-o table` as for `thread` |
 | `react <channel> <ts> <emoji>` | | Add reaction |
 | `unreact <channel> <ts> <emoji>` | | Remove reaction |
 | `reactions <channel> <ts>` | | List who reacted, by user id (`REACTION \| COUNT \| USER_ID \| USER`) |
 
-`history`, `thread` and `read` print each message's reactions on an indented line under it, with each emoji's count and the names of the users who reacted:
+In their default transcript, `history`, `thread` and `read` print each message's reactions on an indented line under it, with each emoji's count and the names of the users who reacted:
 
 ```text
 [2025-01-15 09:30] alice: Ready to ship?

@@ -132,18 +132,12 @@ func Reactions(reactions []client.Reaction, resolver *client.UserResolver) strin
 	return "\treactions: " + strings.Join(parts, ", ") + "\n"
 }
 
-// MessageList renders "[ts] user: body" lines for each message, with
-// continuation indentation for multi-line bodies, edited markers, and file
-// attachment and reaction lines. Shared by `messages thread`, `messages read` and
-// the watch state `slck watch` keeps.
-// MessageHeaders and MessageRows list messages as a table, one row per
-// message: its ts, its author's user id ("-" for a bot or app that posted
-// without one), the author's name, and the whole body on one line.
-var MessageHeaders = []string{"TS", "USER_ID", "USER", "TEXT"}
-
-// MessageRows returns the rows MessageHeaders heads.
-func MessageRows(messages []client.Message, resolver *client.UserResolver) [][]string {
-	rows := make([][]string, 0, len(messages))
+// MessageTable lists messages as a table, one row per message: its ts, its
+// author's user id ("-" for a bot or app that posted without one), the
+// author's name, and its body. Shared by `messages thread` and `messages
+// read` under --output table.
+func MessageTable(messages []client.Message, resolver *client.UserResolver) (headers []string, rows [][]string) {
+	rows = make([][]string, 0, len(messages))
 	for _, m := range messages {
 		body, _ := MessageBody(m, resolver)
 		user := m.User
@@ -152,9 +146,13 @@ func MessageRows(messages []client.Message, resolver *client.UserResolver) [][]s
 		}
 		rows = append(rows, []string{m.TS, user, MessageAuthor(m, resolver), body})
 	}
-	return rows
+	return []string{"TS", "USER_ID", "USER", "TEXT"}, rows
 }
 
+// MessageList renders "[ts] user: body" lines for each message, with
+// continuation indentation for multi-line bodies, edited markers, and file
+// attachment and reaction lines. Shared by `messages thread`, `messages read` and
+// the watch state `slck watch` keeps.
 func MessageList(messages []client.Message, resolver *client.UserResolver) string {
 	var b strings.Builder
 	for _, m := range messages {

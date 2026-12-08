@@ -70,7 +70,7 @@ func runRead(input string, opts *readOptions, c *client.Client) error {
 		return err
 	}
 
-	if len(messages) == 0 {
+	if len(messages) == 0 && output.OutputFormat != output.FormatTable {
 		output.Println("No messages found for ref")
 		return nil
 	}

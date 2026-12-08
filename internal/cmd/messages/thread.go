@@ -26,7 +26,7 @@ With --output table, each message is one row of a pipe-delimited table
 (TS | USER_ID | USER | TEXT): its ts, its author's user id ("-" when a bot
 or app posted without one), the author's name, and the whole text on one
 line, with newlines as spaces and "|" as "¦". Reactions and files are left
-out of the table.`,
+out of the table, and a thread with no messages prints the header alone.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runThread(args[0], args[1], opts, nil)
@@ -62,7 +62,7 @@ func runThread(channel, threadTS string, opts *threadOptions, c *client.Client) 
 		return err
 	}
 
-	if len(messages) == 0 {
+	if len(messages) == 0 && output.OutputFormat != output.FormatTable {
 		output.Println("No replies found")
 		return nil
 	}
@@ -72,10 +72,12 @@ func runThread(channel, threadTS string, opts *threadOptions, c *client.Client) 
 }
 
 // renderMessageList prints the messages as render.MessageList formats them,
-// or as a table of render.MessageRows under --output table.
+// or under --output table as render.MessageTable lists them, a header alone
+// when there are none.
 func renderMessageList(messages []client.Message, resolver *client.UserResolver) {
 	if output.OutputFormat == output.FormatTable {
-		output.SearchTable(render.MessageHeaders, render.MessageRows(messages, resolver), 0)
+		headers, rows := render.MessageTable(messages, resolver)
+		output.SearchTable(headers, rows, 0)
 		return
 	}
 	output.Printf("%s", render.MessageList(messages, resolver))

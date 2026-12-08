@@ -2846,3 +2846,20 @@ func TestRunThread_TableListsEachMessageWithItsTSAndUserID(t *testing.T) {
 		"1234567890.123457 | U002 | bob | not yet: the tenant ¦ slug is wrong\n"+
 		"1234567890.123458 | - | deploy-bot | posted\n", out)
 }
+
+func TestRunThread_TableWithNoMessagesIsTheHeaderAlone(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "messages": []map[string]interface{}{}})
+	}))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	prev := output.OutputFormat
+	output.OutputFormat = output.FormatTable
+	t.Cleanup(func() { output.OutputFormat = prev })
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runThread("C123", "1234567890.123456", &threadOptions{limit: 100}, c))
+		require.NoError(t, runRead("C123/1234567890.123456", &readOptions{limit: 100}, c))
+	})
+	assert.Equal(t, "TS | USER_ID | USER | TEXT\nTS | USER_ID | USER | TEXT\n", out)
+}
