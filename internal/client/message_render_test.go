@@ -373,3 +373,23 @@ func TestRenderMessage_TextDuplicatesRichTextWhateverItsEscapesAndMarkers(t *tes
 		})
 	}
 }
+
+func TestRenderMessage_TextWithALinkDuplicatingRichTextIsDropped(t *testing.T) {
+	blocks := mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
+		{"type":"text","text":"xbx","style":{"bold":true}},
+		{"type":"text","text":" waits for approval ("},
+		{"type":"link","url":"https://example.com/runs/900","text":"its waiting run"},
+		{"type":"text","text":"); see "},
+		{"type":"link","url":"https://example.com/docs"}
+	]}]}]`)
+	got := RenderMessage(MessageContent{Text: "*xbx* waits for approval (<https://example.com/runs/900|its waiting run>); see <https://example.com/docs>", Blocks: blocks}, nil)
+	assert.Equal(t, "**xbx** waits for approval ([its waiting run](https://example.com/runs/900)); see <https://example.com/docs>", got.Body)
+}
+
+func TestRenderMessage_TextLinkingElsewhereIsKept(t *testing.T) {
+	blocks := mustBlocks(t, `[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[
+		{"type":"link","url":"https://example.com/a","text":"the run"}
+	]}]}]`)
+	got := RenderMessage(MessageContent{Text: "<https://example.com/b|the run>", Blocks: blocks}, nil)
+	assert.Equal(t, "<https://example.com/b|the run>\n[the run](https://example.com/a)", got.Body)
+}

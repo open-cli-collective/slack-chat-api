@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -146,6 +147,7 @@ func textDuplicatesAnyPiece(text string, pieces []string) bool {
 // a match on either form counts, including an entity someone typed.
 func dupKeys(s string) [2]string {
 	strip := func(s string) string {
+		s = linkKey(s)
 		return normalizeWhitespace(strings.Map(func(r rune) rune {
 			if strings.ContainsRune("*_~`", r) {
 				return -1
@@ -154,6 +156,21 @@ func dupKeys(s string) [2]string {
 		}, s))
 	}
 	return [2]string{strip(s), strip(strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s))}
+}
+
+var (
+	mrkdwnLink   = regexp.MustCompile(`<(https?://[^|>\s]+)\|([^>]*)>`)
+	mrkdwnBare   = regexp.MustCompile(`<(https?://[^|>\s]+)>`)
+	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\((https?://[^)\s]+)\)`)
+)
+
+// linkKey writes each link as its label and its URL, so the text field's
+// mrkdwn link (<url|label>) and rich text's Markdown one ([label](url))
+// compare alike.
+func linkKey(s string) string {
+	s = mrkdwnLink.ReplaceAllString(s, "$2 $1")
+	s = mrkdwnBare.ReplaceAllString(s, "$1")
+	return markdownLink.ReplaceAllString(s, "$1 $2")
 }
 
 func normalizeWhitespace(s string) string {
