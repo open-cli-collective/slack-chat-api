@@ -120,16 +120,33 @@ func RenderMessage(c MessageContent, resolver MentionResolver) RenderedMessage {
 // case where Slack's text fallback is the joined rendering of every
 // block.
 func textDuplicatesAnyPiece(text string, pieces []string) bool {
-	norm := normalizeWhitespace(text)
+	norm := dupKey(text)
 	if norm == "" {
 		return true
 	}
 	for _, p := range pieces {
-		if normalizeWhitespace(p) == norm {
+		if dupKey(p) == norm {
 			return true
 		}
 	}
-	return normalizeWhitespace(strings.Join(pieces, "\n")) == norm
+	return dupKey(strings.Join(pieces, "\n")) == norm
+}
+
+// dupKey is what textDuplicatesAnyPiece compares: s with its whitespace
+// normalized, its style markers left out and the three characters Slack's
+// text field escapes unescaped. The text field writes styles in mrkdwn
+// (*bold*, _italic_, ~strike~) while rich text renders in Markdown
+// (**bold**, *italic*, ~~strike~~), so the same styled message would
+// otherwise never match its blocks and print twice.
+func dupKey(s string) string {
+	s = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
+	s = strings.Map(func(r rune) rune {
+		if strings.ContainsRune("*_~`", r) {
+			return -1
+		}
+		return r
+	}, s)
+	return normalizeWhitespace(s)
 }
 
 func normalizeWhitespace(s string) string {
