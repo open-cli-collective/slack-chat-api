@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -217,6 +218,23 @@ func TestListen_AcknowledgesEnvelopesDeliversEventsAndReconnectsWhenAsked(t *tes
 	assert.Zero(t, rec.aliveBeforeConnected, "pings before hello must not count as alive, so Connected sees how long the listener was away")
 	require.Len(t, rec.events, 1)
 	assert.Contains(t, string(rec.events[0]), `"reaction":"eyes"`)
+}
+
+func TestListen_DialErrorDoesNotLogTheTicket(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	srv.Close()
+	for _, url := range []string{"ws://" + addr + "/link/?ticket=distinctive-ticket", "ws://bad host/?ticket=distinctive-ticket"} {
+		ctx, cancel := context.WithCancel(context.Background())
+		var logged string
+		err := Listen(ctx, func(context.Context) (string, error) { return url, nil }, nil, func(format string, args ...any) {
+			logged = fmt.Sprintf(format, args...)
+			cancel()
+		})
+		require.NoError(t, err)
+		assert.Contains(t, logged, "opening the Socket Mode connection")
+		assert.NotContains(t, logged, "distinctive-ticket")
+	}
 }
 
 func TestStore_SerializesConcurrentChanges(t *testing.T) {

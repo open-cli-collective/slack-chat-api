@@ -3,7 +3,9 @@ package watch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	neturl "net/url"
 	"sync/atomic"
 	"time"
 
@@ -76,6 +78,16 @@ func Listen(ctx context.Context, open OpenFunc, h Handler, logf Logf) error {
 	}
 }
 
+// dialError drops the URL a dial error quotes: it carries the ticket that
+// opens the connection, and errors are logged.
+func dialError(err error) error {
+	var urlErr *neturl.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
+	}
+	return fmt.Errorf("opening the Socket Mode connection: %w", err)
+}
+
 // session runs one connection. It returns nil when Slack asked the client
 // to reconnect, and whether Slack said hello on it.
 func session(ctx context.Context, open OpenFunc, h Handler, logf Logf) (helloed bool, err error) {
@@ -85,7 +97,7 @@ func session(ctx context.Context, open OpenFunc, h Handler, logf Logf) (helloed 
 	}
 	conn, _, err := websocket.Dial(ctx, url, nil)
 	if err != nil {
-		return false, err
+		return false, dialError(err)
 	}
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(readLimit)
