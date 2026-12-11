@@ -197,7 +197,7 @@ func TestSyncer_RecordsAClickItCouldNotKeep(t *testing.T) {
 	l, err := store.Listener()
 	require.NoError(t, err)
 	assert.NotEmpty(t, l.ClicksLost)
-	assert.Equal(t, c.now(), l.ClicksLostAt)
+	assert.True(t, c.now().Equal(l.ClicksLostAt), "lost at %s", l.ClicksLostAt)
 	assert.Contains(t, activity(t, store), "U0333CCCC clicked pick_2 (2)", "the watched message still shows it")
 
 	// A listener started later keeps the record.
