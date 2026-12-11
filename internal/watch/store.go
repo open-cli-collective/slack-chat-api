@@ -40,9 +40,16 @@ type Watch struct {
 	AddedAt   time.Time        `json:"added_at"`
 	ExpiresAt time.Time        `json:"expires_at"`
 	Messages  []client.Message `json:"messages"`
-	// Activity is Messages rendered as `slck messages read` prints them. It
-	// changes only when the thread does.
+	// Clicks are the button clicks on the watched message, oldest first.
+	Clicks []Click `json:"clicks,omitempty"`
+	// Activity is Messages rendered as `slck messages read` prints them,
+	// then the clicks. It changes only when the thread or the clicks do.
 	Activity string `json:"activity"`
+}
+
+// render renders the watch's thread and clicks with r.
+func (w *Watch) render(r Render) string {
+	return r(w.Messages) + renderClicks(w.Clicks)
 }
 
 // Ref is the watched message's ref.
@@ -93,13 +100,31 @@ type Store struct {
 	dir string
 }
 
-// Open returns the store in slck's data directory, creating it.
-func Open() (*Store, error) {
+// Open returns a profile's store in slck's data directory, creating it:
+// `watches/` for config.yml's own bundle (profile ""), and
+// `profiles/<profile>/watches/` for another, so each workspace keeps its own
+// watches, clicks and listener.
+func Open(profile string) (*Store, error) {
+	sub, err := storeDir(profile)
+	if err != nil {
+		return nil, err
+	}
 	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
 	if err != nil {
 		return nil, err
 	}
-	return OpenDir(filepath.Join(base, "watches"))
+	return OpenDir(filepath.Join(base, sub))
+}
+
+// storeDir is a profile's store under slck's data directory.
+func storeDir(profile string) (string, error) {
+	if profile == "" {
+		return "watches", nil
+	}
+	if profile == "." || profile == ".." || filepath.Base(profile) != profile {
+		return "", fmt.Errorf("profile %q cannot name a directory", profile)
+	}
+	return filepath.Join("profiles", profile, "watches"), nil
 }
 
 // OpenDir returns the store in dir, creating it.
@@ -136,7 +161,7 @@ func (s *Store) List() ([]*Watch, error) {
 	}
 	var watches []*Watch
 	for _, e := range entries {
-		if e.IsDir() || e.Name() == listenerFile || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() || e.Name() == listenerFile || e.Name() == clicksFile || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		var w Watch

@@ -435,8 +435,9 @@ Each profile holds its own `bot_token`, `user_token`, `app_config_token` and
 the tokens and leaves `config.yml`, which describes the default set, as it
 is. `set-credential` takes `--ref` or `--profile`, not both. `config clear
 --profile <name>` removes that profile's credentials and refuses `--all`.
-`slck watch` keeps one set of followed messages per machine and refuses
-`--profile`. A profile name uses letters, digits, `_` and `-`.
+`slck watch` keeps each profile's followed messages, clicks and listener
+apart, so one listener runs per profile. A profile name uses letters,
+digits, `_` and `-`.
 
 ### Required Scopes
 
@@ -983,8 +984,14 @@ slck watch status C02DF3BEUGN/1777469221.721439
 slck watch list
 slck watch remove C02DF3BEUGN/1777469221.721439
 
+# Button clicks in the app's messages, as the listener received them
+slck watch clicks --since 1790000000.000000 -o table
+
 # The listener; keep it running as a launchd agent or systemd user service
 slck watch listen
+
+# Another workspace: its own watches, clicks and listener
+slck --profile brand watch listen
 ```
 
 `status` and `wait` fail when the listener is not connected, so nothing waits on a connection that is gone. Each time the listener connects after being away it reads each watched thread once to catch up. Watches expire after 14 days (`add --days`).
@@ -995,6 +1002,8 @@ Setup, once per app (the app the user token belongs to):
 2. Generate an app-level token with the `connections:write` scope on the app's Basic Information page and store it: `<command that prints the token> | slck set-credential --key app_token --stdin`.
 
 Slack then sends the listener every message and reaction in the conversations the user is in; it keeps the ones on watched threads and drops the rest.
+
+For buttons, also set `settings.interactivity.is_enabled: true`, with no request URL: clicks arrive over the same connection. The listener keeps every `block_actions` click for 30 days. `slck watch clicks` lists them, with `ACTION_TS | CHANNEL | MESSAGE_TS | USER_ID | ACTION_ID | VALUE` under `-o table`, and a watched message's status lists its own. Like `status`, `clicks` fails while the listener is not connected, because Slack does not send a click again. An app that only posts and takes clicks needs no event subscriptions or user token: without a user token, `add` and the listener read threads with the bot token.
 
 ### Identity
 

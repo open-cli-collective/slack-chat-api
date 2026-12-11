@@ -1,0 +1,13 @@
+{
+  "type": "block_actions",
+  "user": {"id": "U0333CCCC", "username": "owner", "team_id": "T0123ABCD"},
+  "api_app_id": "A0123ABCD",
+  "container": {"type": "message", "message_ts": "1790000000.000100", "channel_id": "C0123ABCD", "is_ephemeral": false},
+  "trigger_id": "1790000500.123.abc",
+  "team": {"id": "T0123ABCD", "domain": "example"},
+  "channel": {"id": "C0123ABCD", "name": "decisions"},
+  "message": {"type": "message", "user": "U0BOT0001", "ts": "1790000000.000100", "text": "Which font?"},
+  "actions": [
+    {"action_id": "pick_2", "block_id": "options", "text": {"type": "plain_text", "text": "Large"}, "value": "2", "type": "button", "action_ts": "1790000500.000600"}
+  ]
+}

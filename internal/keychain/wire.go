@@ -85,6 +85,29 @@ func Profile() string {
 	return profileOverride
 }
 
+// StateProfile names the profile whose per-machine state a command keeps
+// apart: "" for config.yml's own bundle (no --profile, or --profile naming
+// the configured profile), else the --profile name. It reads config.yml
+// only, never the keyring.
+func StateProfile() (string, error) {
+	p := Profile()
+	if p == "" {
+		return "", nil
+	}
+	cfg, err := config.LoadForRuntime()
+	if err != nil {
+		return "", err
+	}
+	_, configured, err := credstore.ParseRef(cfg.CredentialRef)
+	if err != nil {
+		return "", fmt.Errorf("invalid credential_ref %q: %w", cfg.CredentialRef, err)
+	}
+	if p == configured {
+		return "", nil
+	}
+	return p, nil
+}
+
 // applyProfile points cfg at the selected profile's bundle under the same
 // keyring service. It reports whether that bundle is another than
 // config.yml's own, so --profile naming the configured profile behaves

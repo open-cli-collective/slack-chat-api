@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/messageref"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/render"
@@ -55,15 +56,50 @@ the user is in; the listener keeps the ones on watched threads and drops
 the rest. Each time it connects after being away, it reads each watched
 thread once to catch up on what happened meanwhile.
 
+Buttons: with settings.interactivity.is_enabled: true in the manifest (no
+request URL: clicks arrive over the same connection), the listener keeps
+every button click in the app's messages for 30 days. 'slck watch clicks'
+lists them, and a watched message's status lists its own.
+
+Each profile has its own watches, clicks and listener: 'slck --profile
+<name> watch ...' uses that profile's tokens and keeps its state apart, so
+one listener runs per workspace. A bundle without a user token reads
+threads with its bot token.
+
 Examples:
   slck watch add C02DF3BEUGN/1777469221.721439
   slck watch wait C02DF3BEUGN/1777469221.721439      # blocks until it changes
   slck watch status C02DF3BEUGN/1777469221.721439
   slck watch list
+  slck watch clicks --since 1790000000.000000 -o table
   slck watch remove C02DF3BEUGN/1777469221.721439`,
 	}
-	cmd.AddCommand(newAddCmd(), newListCmd(), newRemoveCmd(), newStatusCmd(), newWaitCmd(), newListenCmd())
+	cmd.AddCommand(newAddCmd(), newListCmd(), newRemoveCmd(), newStatusCmd(), newWaitCmd(), newListenCmd(), newClicksCmd())
 	return cmd
+}
+
+// openStore opens the watch store of the profile --profile selects.
+func openStore() (*watch.Store, error) {
+	profile, err := keychain.StateProfile()
+	if err != nil {
+		return nil, err
+	}
+	return watch.Open(profile)
+}
+
+// threadClient reads threads with the bundle's user token, or with its bot
+// token when the bundle has no user token (an app that only posts and takes
+// button clicks). A bot reads only the conversations it is in.
+func threadClient() (*client.Client, error) {
+	user, err := client.NewUserClient()
+	if err == nil {
+		return user, nil
+	}
+	bot, botErr := client.NewBotClient()
+	if botErr != nil {
+		return nil, fmt.Errorf("%w (and no bot token either: %v)", err, botErr)
+	}
+	return bot, nil
 }
 
 func newAddCmd() *cobra.Command {
@@ -72,15 +108,16 @@ func newAddCmd() *cobra.Command {
 		Use:   "add <message-ref>",
 		Short: "Follow a message for replies and reactions",
 		Long: `Follow a message for replies in its thread and reactions, as the
-listener receives them. Reads the thread once now, with the user token, so
-'status' shows it at once and 'wait' sees only what comes after.`,
+listener receives them. Reads the thread once now, with the user token (the
+bot token when the bundle has none), so 'status' shows it at once and 'wait'
+sees only what comes after.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := watch.Open()
+			store, err := openStore()
 			if err != nil {
 				return err
 			}
-			c, err := client.NewUserClient()
+			c, err := threadClient()
 			if err != nil {
 				return err
 			}
@@ -128,7 +165,7 @@ func newListCmd() *cobra.Command {
 		Short: "List followed messages and whether the listener is connected",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := watch.Open()
+			store, err := openStore()
 			if err != nil {
 				return err
 			}
@@ -170,7 +207,7 @@ func newRemoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			store, err := watch.Open()
+			store, err := openStore()
 			if err != nil {
 				return err
 			}
@@ -195,7 +232,7 @@ command that flags a change.
 Fails when the listener is not connected, since the file may then be stale.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := watch.Open()
+			store, err := openStore()
 			if err != nil {
 				return err
 			}
@@ -246,7 +283,7 @@ expires, or --timeout passes, so a waiting process never waits on a
 connection that is gone. Run it in the background and act when it exits.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := watch.Open()
+			store, err := openStore()
 			if err != nil {
 				return err
 			}
@@ -303,7 +340,7 @@ Only one listener runs at a time. Keep it running as a service (a launchd
 agent, a systemd user service). See 'slck watch --help' for the app setup.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := watch.Open()
+			store, err := openStore()
 			if err != nil {
 				return err
 			}
@@ -311,7 +348,7 @@ agent, a systemd user service). See 'slck watch --help' for the app setup.`,
 			if err != nil {
 				return err
 			}
-			user, err := client.NewUserClient()
+			user, err := threadClient()
 			if err != nil {
 				return err
 			}
@@ -336,4 +373,72 @@ func runListen(ctx context.Context, store *watch.Store, app, user *client.Client
 
 func logf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
+}
+
+func newClicksCmd() *cobra.Command {
+	var since, channel string
+	cmd := &cobra.Command{
+		Use:   "clicks",
+		Short: "List the button clicks the listener received",
+		Long: `List the button clicks in the app's messages that the listener received,
+oldest first: when, the message, who clicked, and the button's action_id and
+value. Reads the local file only. Clicks are kept for 30 days.
+
+Fails when the listener is not connected, since clicks made meanwhile are
+missing: Slack does not send them again.
+
+With --output table: ACTION_TS | CHANNEL | MESSAGE_TS | USER_ID | ACTION_ID | VALUE,
+one click per line.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			store, err := openStore()
+			if err != nil {
+				return err
+			}
+			return runClicks(store, since, channel, time.Now())
+		},
+	}
+	cmd.Flags().StringVar(&since, "since", "", "Only clicks after this action_ts")
+	cmd.Flags().StringVar(&channel, "channel", "", "Only clicks in this channel id")
+	return cmd
+}
+
+func runClicks(store *watch.Store, since, channel string, now time.Time) error {
+	l, err := store.Listener()
+	if err != nil {
+		return err
+	}
+	if !l.Live(now) {
+		return fmt.Errorf("the listener is %s", l.Describe(now))
+	}
+	all, err := store.Clicks()
+	if err != nil {
+		return err
+	}
+	var clicks []watch.Click
+	for _, c := range all {
+		if (since == "" || watch.TSAfter(c.At, since)) && (channel == "" || c.Channel == channel) {
+			clicks = append(clicks, c)
+		}
+	}
+	if output.OutputFormat == output.FormatTable {
+		rows := make([][]string, 0, len(clicks))
+		for _, c := range clicks {
+			rows = append(rows, []string{c.At, c.Channel, c.MessageTS, c.User, c.ActionID, c.Value})
+		}
+		output.SearchTable([]string{"ACTION_TS", "CHANNEL", "MESSAGE_TS", "USER_ID", "ACTION_ID", "VALUE"}, rows, 0)
+		return nil
+	}
+	if len(clicks) == 0 {
+		output.Printf("No clicks.\n")
+		return nil
+	}
+	for _, c := range clicks {
+		output.Printf("%s  %s/%s  %s clicked %s", c.At, c.Channel, c.MessageTS, c.User, c.ActionID)
+		if c.Value != "" {
+			output.Printf(" (%s)", c.Value)
+		}
+		output.Printf("\n")
+	}
+	return nil
 }

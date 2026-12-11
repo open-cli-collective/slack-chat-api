@@ -97,19 +97,12 @@ config.yml so users on headless / non-default platforms can opt in.`,
 }
 
 // WireProfileSelection records --profile for every keychain open in this
-// run. watch keeps one set of followed messages and one listener per
-// machine, so it refuses a profile rather than mix two workspaces' state.
+// run. Commands that keep per-machine state (watch) keep it per profile
+// (keychain.StateProfile), so two workspaces' state never mixes.
 func WireProfileSelection(cmd *cobra.Command) error {
 	profile := ""
 	if f := cmd.Flag("profile"); f != nil {
 		profile = f.Value.String()
-	}
-	if profile != "" {
-		for c := cmd; c != nil; c = c.Parent() {
-			if c.Name() == "watch" && c.Parent() == cmd.Root() {
-				return fmt.Errorf("slck watch does not take --profile: it follows messages with the default credentials only")
-			}
-		}
 	}
 	return keychain.SetProfile(profile)
 }

@@ -36,6 +36,10 @@ type Handler interface {
 	Connected()
 	// Event is called with the inner event of each Events API envelope.
 	Event(event json.RawMessage)
+	// Interaction is called with the payload of each interactive envelope:
+	// a button clicked in a message (block_actions), or a shortcut or a
+	// modal. Slack sends them only to an app with interactivity enabled.
+	Interaction(payload json.RawMessage)
 	// Alive is called whenever the connection answers a ping, from Slack's
 	// hello on.
 	Alive()
@@ -164,6 +168,8 @@ func session(ctx context.Context, open OpenFunc, h Handler, logf Logf) (helloed 
 				continue
 			}
 			h.Event(p.Event)
+		case "interactive":
+			h.Interaction(env.Payload)
 		default:
 			logf("ignoring a %q envelope", env.Type)
 		}

@@ -165,3 +165,19 @@ func TestStoreProfiled(t *testing.T) {
 		})
 	}
 }
+
+// TestStateProfileKeepsAnotherProfilesStateApart: per-machine state is
+// kept apart only for a bundle other than config.yml's own.
+func TestStateProfileKeepsAnotherProfilesStateApart(t *testing.T) {
+	testutil.Setup(t)
+	for profile, want := range map[string]string{"": "", "default": "", "ci": "ci"} {
+		useProfile(t, profile)
+		got, err := StateProfile()
+		if err != nil {
+			t.Fatalf("StateProfile with %q: %v", profile, err)
+		}
+		if got != want {
+			t.Errorf("StateProfile with %q = %q, want %q", profile, got, want)
+		}
+	}
+}

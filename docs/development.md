@@ -87,9 +87,10 @@ flag. Rules that keep a profile from touching the default bundle:
   that reads or writes `config.yml` asks the store it opened
   (`Store.Profiled`), and the one-time legacy migration never runs into a
   profile.
-- A command that keeps per-machine state outside the keyring refuses
-  `--profile`; add it to the refusal in `root.WireProfileSelection`, as `watch`
-  is.
+- A command that keeps per-machine state outside the keyring keeps it per
+  profile, as `watch` does: `keychain.StateProfile` names the profile ("" for
+  config.yml's own bundle, including `--profile` naming it), and the state of
+  another profile goes under `profiles/<name>/` in the command's directory.
 
 Shared credential and state policy:
 
@@ -135,8 +136,10 @@ Local convenience copy, if present: `../.github`
 
 ## Watch
 
-`slck watch` keeps one file per watched message, and the listener's
-`listener.json`, under `watches/` in slck's data directory. Only the listener
+`slck watch` keeps one file per watched message, the listener's
+`listener.json` and the button clicks it received (`clicks.json`) under
+`watches/` in slck's data directory, or under `profiles/<name>/watches/` for
+`--profile <name>`, so each workspace has its own listener. Only the listener
 (through `watch.Syncer`) changes a watch's messages, so a file's `activity`
 always matches them; writers across processes serialize on an OS file lock
 (flock, LockFileEx) on `.lock` in that directory, held only for file reads and
@@ -146,6 +149,15 @@ its connection within `LiveWithin` (75s; it pings every `PingEvery`, 20s) and
 fail otherwise. After a gap longer than `CatchUpAfter` the listener rereads
 every watched thread off the read loop and applies again the events that
 arrived meanwhile.
+
+The listener also passes each `interactive` envelope to `Syncer.Interaction`.
+A `block_actions` payload's clicks (who, which message, the button's
+`action_id` and `value`) are kept in `clicks.json` for `KeepClicks` (30 days,
+at most `MaxClicks`) and listed under a watched message's thread, so its
+status changes on a click. The envelope is acknowledged before it is handled,
+as every envelope is, which is all Slack needs for a button. `watch clicks`
+reads the file and, like `status`, fails while the listener is not
+connected. A bundle without a user token reads threads with its bot token.
 
 ## Dependencies
 

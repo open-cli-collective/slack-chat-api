@@ -2,9 +2,12 @@ package root
 
 import (
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/open-cli-collective/cli-common/statedir"
 	"github.com/spf13/cobra"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
@@ -43,7 +46,7 @@ func TestWireProfileSelection(t *testing.T) {
 		"selects the profile":        {args: []string{"probe", "--profile", "ci"}, want: "ci"},
 		"no flag clears a prior one": {prior: "ci", args: []string{"probe"}, want: ""},
 		"refuses a bad name":         {args: []string{"probe", "--profile", "a/b"}, wantErr: "--profile"},
-		"watch refuses a profile":    {args: []string{"watch", "listen", "--profile", "ci"}, wantErr: "slck watch does not take --profile"},
+		"watch takes a profile":      {args: []string{"watch", "listen", "--profile", "ci"}, want: "ci"},
 		"watch runs without one":     {args: []string{"watch", "listen"}, want: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -79,9 +82,15 @@ func TestRootSingletonRegistersProfile(t *testing.T) {
 	}
 }
 
-// TestRealWatchRefusesProfile runs the shipped command tree: the root's
-// PersistentPreRunE refuses --profile on watch before any watch command runs.
-func TestRealWatchRefusesProfile(t *testing.T) {
+// TestRealWatchKeepsAProfilesStateApart runs the shipped command tree:
+// watch takes --profile and keeps that profile's state in its own directory.
+func TestRealWatchKeepsAProfilesStateApart(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
 	root := Command()
 	flag := root.PersistentFlags().Lookup("profile")
 	if flag == nil {
@@ -99,9 +108,20 @@ func TestRealWatchRefusesProfile(t *testing.T) {
 	root.SetErr(io.Discard)
 	root.SetArgs([]string{"--profile", "ci", "watch", "list"})
 
-	err := root.Execute()
-
-	if err == nil || !strings.Contains(err.Error(), "slck watch does not take --profile") {
-		t.Fatalf("err = %v, want the watch refusal", err)
+	if err := root.Execute(); err != nil {
+		t.Fatalf("watch list --profile ci: %v", err)
+	}
+	base, err := statedir.Data{Tool: "slck"}.DataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(base, home) {
+		t.Fatalf("data dir %s is outside the test's home %s", base, home)
+	}
+	if _, err := os.Stat(filepath.Join(base, "profiles", "ci", "watches")); err != nil {
+		t.Fatalf("the profile's store: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "watches")); !os.IsNotExist(err) {
+		t.Fatalf("the default store was touched: %v", err)
 	}
 }

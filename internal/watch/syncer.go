@@ -110,7 +110,7 @@ func (s *Syncer) refresh(w *Watch) error {
 		return fmt.Errorf("no message %s", w.Ref())
 	}
 	w.SetMessages(msgs)
-	w.Activity = s.render.Render(w.Messages)
+	w.Activity = w.render(s.render.Render)
 	return nil
 }
 
@@ -182,7 +182,7 @@ func (s *Syncer) catchUp() {
 			for _, ev := range s.during {
 				cur.Apply(ev)
 			}
-			cur.Activity = s.render.Cached(cur.Messages)
+			cur.Activity = cur.render(s.render.Cached)
 			return cur.Activity != before
 		})
 		s.mu.Unlock()
@@ -215,7 +215,7 @@ func (s *Syncer) Event(ev json.RawMessage) {
 		if !w.Apply(ev) {
 			return false
 		}
-		w.Activity = s.render.Cached(w.Messages)
+		w.Activity = w.render(s.render.Cached)
 		return true
 	})
 	if err != nil {
@@ -223,6 +223,38 @@ func (s *Syncer) Event(ev json.RawMessage) {
 	}
 	for _, w := range changed {
 		s.logf("%s: activity", w.Ref())
+	}
+}
+
+// Interaction keeps the button clicks an interactive payload carries, and
+// lists each under its message when that message is watched, so status and
+// wait see it. Clicks need no read from Slack: the payload names the user,
+// the button and its value.
+func (s *Syncer) Interaction(payload json.RawMessage) {
+	clicks, err := ParseClicks(payload)
+	if err != nil {
+		s.logf("skipping an interaction: %v", err)
+		return
+	}
+	if len(clicks) == 0 {
+		return
+	}
+	if err := s.store.AddClicks(clicks, s.now()); err != nil {
+		s.logf("saving clicks: %v", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range clicks {
+		ref := messageref.Ref{ChannelID: c.Channel, TS: c.MessageTS}
+		s.logf("%s: %s clicked %s", ref, c.User, c.ActionID)
+		err := s.store.Modify(ref, func(w *Watch) bool {
+			w.Clicks = append(w.Clicks, c)
+			w.Activity = w.render(s.render.Cached)
+			return true
+		})
+		if err != nil && !errors.Is(err, ErrNotWatched) {
+			s.logf("saving %s: %v", ref, err)
+		}
 	}
 }
 
