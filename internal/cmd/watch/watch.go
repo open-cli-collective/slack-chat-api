@@ -107,7 +107,7 @@ func threadClientFrom(user, bot func() (*client.Client, error)) (*client.Client,
 	}
 	b, botErr := bot()
 	if botErr != nil {
-		return nil, fmt.Errorf("%w (and no bot token either: %v)", err, botErr)
+		return nil, fmt.Errorf("%w (and no bot token either: %w)", err, botErr)
 	}
 	return b, nil
 }

@@ -144,9 +144,9 @@ func (s *Store) claim(owner string) error {
 	}
 	return s.withLock(func() error {
 		var rec ownerRecord
-		err := readJSON(filepath.Join(s.dir, ownerFile), &rec)
+		err := readJSON(s.meta(ownerFile), &rec)
 		if errors.Is(err, os.ErrNotExist) || (err == nil && rec.Profile == "") {
-			return writeJSON(filepath.Join(s.dir, ownerFile), ownerRecord{Profile: owner})
+			return writeJSON(s.meta(ownerFile), ownerRecord{Profile: owner})
 		}
 		if err != nil {
 			return err
@@ -171,10 +171,29 @@ func storeDir(profile string) (string, error) {
 
 // OpenDir returns the store in dir, creating it.
 func OpenDir(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, metaDir), 0o700); err != nil {
 		return nil, fmt.Errorf("creating watch directory: %w", err)
 	}
 	return &Store{dir: dir}, nil
+}
+
+// metaDir holds the store's files that are not watches (the clicks, the
+// owner), apart from the watch files: an earlier slck lists every .json file
+// beside listener.json as a watch, and skips directories.
+const metaDir = "meta"
+
+func (s *Store) meta(name string) string {
+	return filepath.Join(s.dir, metaDir, name)
+}
+
+// isWatchFile reports whether name is a watch's file: <channel>_<ts>.json.
+func isWatchFile(name string) bool {
+	base, ok := strings.CutSuffix(name, ".json")
+	if !ok || strings.HasPrefix(base, ".") {
+		return false
+	}
+	i := strings.LastIndex(base, "_")
+	return i > 0 && ValidTS(base[i+1:])
 }
 
 const listenerFile = "listener.json"
@@ -203,7 +222,7 @@ func (s *Store) List() ([]*Watch, error) {
 	}
 	var watches []*Watch
 	for _, e := range entries {
-		if e.IsDir() || e.Name() == listenerFile || e.Name() == clicksFile || e.Name() == ownerFile || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() || !isWatchFile(e.Name()) {
 			continue
 		}
 		var w Watch

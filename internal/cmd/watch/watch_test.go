@@ -178,6 +178,10 @@ func TestThreadClient_FallsBackToTheBotOnlyWithoutAUserToken(t *testing.T) {
 			if c.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), c.wantErr)
+				if c.name == "no token at all" {
+					assert.ErrorIs(t, err, keychain.ErrMissingUserToken)
+					assert.ErrorIs(t, err, keychain.ErrMissingBotToken)
+				}
 				return
 			}
 			require.NoError(t, err)

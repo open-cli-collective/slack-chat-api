@@ -270,6 +270,9 @@ func (s *Syncer) Interaction(payload json.RawMessage) {
 				return false
 			}
 			w.Clicks = append(w.Clicks, c)
+			if len(w.Clicks) > MaxWatchClicks {
+				w.Clicks = w.Clicks[len(w.Clicks)-MaxWatchClicks:]
+			}
 			w.Activity = w.render(s.render.Cached)
 			return true
 		})

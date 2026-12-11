@@ -140,10 +140,13 @@ Local convenience copy, if present: `../.github`
 
 ## Watch
 
-`slck watch` keeps one file per watched message, the listener's
-`listener.json` and the button clicks it received (`clicks.json`) under
-`watches/` in slck's data directory, or under `profiles/<name>/watches/` for
-`--profile <name>`, so each profile has its own listener. `owner.json` records
+`slck watch` keeps one file per watched message (`<channel>_<ts>.json`) and
+the listener's `listener.json` under `watches/` in slck's data directory, or
+under `profiles/<name>/watches/` for `--profile <name>`, so each profile has
+its own listener. Its other files go in `meta/` there, because an earlier
+slck reads every `.json` file beside `listener.json` as a watch and skips
+directories; `List` reads only files named like a watch. `meta/clicks.json`
+holds the button clicks the listener received, and `meta/owner.json` records
 the profile the directory belongs to; `watch.Open` refuses a directory that
 another profile's state is in, which happens to `watches/` when config.yml's
 `credential_ref` moves to another profile, and the error says which
@@ -160,9 +163,9 @@ arrived meanwhile.
 
 The listener also passes each `interactive` envelope to `Syncer.Interaction`.
 A `block_actions` payload's clicks (who, which message, the button's
-`action_id` and `value`) are kept in `clicks.json` for `KeepClicks` (30 days,
-at most `MaxClicks`) and listed under a watched message's thread, so its
-status changes on a click. The envelope is acknowledged before it is handled,
+`action_id` and `value`) are kept in `meta/clicks.json` for `KeepClicks` (30
+days, at most `MaxClicks`) and listed under a watched message's thread (the
+newest `MaxWatchClicks`), so its status changes on a click. The envelope is acknowledged before it is handled,
 as every envelope is, which is all Slack needs for a button. Slack sends an
 envelope again when its acknowledgement was lost, so a click is kept once,
 by its `action_ts`, message, user and `action_id`. A click that cannot be

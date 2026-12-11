@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,6 +31,10 @@ const KeepClicks = 30 * 24 * time.Hour
 
 // MaxClicks bounds the clicks kept, newest first.
 const MaxClicks = 5000
+
+// MaxWatchClicks bounds the clicks listed under one watched message, newest
+// first, so a busy message keeps its file and status small.
+const MaxWatchClicks = 100
 
 const clicksFile = "clicks.json"
 
@@ -158,7 +161,7 @@ func TSAfter(a, b string) bool {
 // Clicks reads the clicks the listener kept, oldest first.
 func (s *Store) Clicks() ([]Click, error) {
 	var clicks []Click
-	if err := readJSON(filepath.Join(s.dir, clicksFile), &clicks); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := readJSON(s.meta(clicksFile), &clicks); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	return clicks, nil
@@ -199,7 +202,7 @@ func (s *Store) AddClicks(clicks []Click, now time.Time) ([]Click, error) {
 		if len(kept) > MaxClicks {
 			kept = kept[len(kept)-MaxClicks:]
 		}
-		return writeJSON(filepath.Join(s.dir, clicksFile), kept)
+		return writeJSON(s.meta(clicksFile), kept)
 	})
 	if err != nil {
 		return nil, err

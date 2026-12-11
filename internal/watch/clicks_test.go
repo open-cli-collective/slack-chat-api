@@ -142,6 +142,33 @@ func TestStore_RefusesAnotherProfilesState(t *testing.T) {
 	assert.Empty(t, watches, "the owner file is not a watch")
 }
 
+func TestStore_KeepsItsOtherFilesWhereAnEarlierSlckDoesNotReadThem(t *testing.T) {
+	store, err := OpenDir(t.TempDir())
+	require.NoError(t, err)
+	require.NoError(t, store.claim("default"))
+	add(t, store, []Click{{At: "1789999990.000001", Channel: "C1", MessageTS: "1.1", User: "U1", ActionID: "a"}}, time.Unix(1790000000, 0))
+	require.NoError(t, store.SaveListener(Listener{PID: 1}))
+	// An earlier slck lists every .json file but listener.json, and skips
+	// directories.
+	entries, err := os.ReadDir(store.dir)
+	require.NoError(t, err)
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+			assert.Equal(t, listenerFile, e.Name(), "only watches and listener.json beside the watches")
+		}
+	}
+	assert.FileExists(t, store.meta(clicksFile))
+	assert.FileExists(t, store.meta(ownerFile))
+
+	require.NoError(t, os.WriteFile(filepath.Join(store.dir, "notes.json"), []byte("[]"), 0o600))
+	watches, err := store.List()
+	require.NoError(t, err)
+	assert.Empty(t, watches, "a .json file not named <channel>_<ts>.json is not a watch")
+	for name, watch := range map[string]bool{"C0123ABCD_1790000000.000100.json": true, "listener.json": false, "clicks.json": false, "C1_x.json": false, "_1.1.json": false, ".tmp-1_1.1.json": false, "C1_1.1": false} {
+		assert.Equal(t, watch, isWatchFile(name), name)
+	}
+}
+
 func TestRenderClicks_KeepsWhatTheAppSetToOneCleanLine(t *testing.T) {
 	out := renderClicks([]Click{{At: "1790000000.000001", User: "U1", ActionID: "pick\x1b[2J", Value: "\x1b]0;title\x07two\nlines"}})
 	assert.NotContains(t, out, "\x1b")
@@ -184,6 +211,22 @@ func TestSyncer_KeepsClicksAndListsThemUnderAWatchedMessage(t *testing.T) {
 	assert.Len(t, clicks, 2)
 }
 
+func TestSyncer_ListsTheNewestClicksUnderABusyMessage(t *testing.T) {
+	f := &threads{byTS: map[string][]client.Message{parentTS: parentThread()}}
+	s, store, _ := newSyncer(t, f)
+	_, err := s.Add(parentRef, 1)
+	require.NoError(t, err)
+	for i := 0; i < MaxWatchClicks+5; i++ {
+		s.Interaction([]byte(fmt.Sprintf(`{"type":"block_actions","user":{"id":"U1"},"container":{"channel_id":%q,"message_ts":%q},"actions":[{"action_id":"press_%d","action_ts":"1789999000.%06d"}]}`, parentRef.ChannelID, parentTS, i, i)))
+	}
+	w, err := store.Load(parentRef)
+	require.NoError(t, err)
+	require.Len(t, w.Clicks, MaxWatchClicks)
+	assert.Equal(t, "press_5", w.Clicks[0].ActionID, "the oldest are dropped")
+	assert.NotContains(t, w.Activity, "clicked press_4\n")
+	assert.Contains(t, w.Activity, fmt.Sprintf("clicked press_%d", MaxWatchClicks+4))
+}
+
 func TestSyncer_RecordsAClickItCouldNotKeep(t *testing.T) {
 	f := &threads{byTS: map[string][]client.Message{parentTS: parentThread()}}
 	s, store, c := newSyncer(t, f)
@@ -192,7 +235,7 @@ func TestSyncer_RecordsAClickItCouldNotKeep(t *testing.T) {
 	s.Connected()
 	s.wg.Wait()
 	// A directory where the clicks file goes: saving clicks fails.
-	require.NoError(t, os.Mkdir(filepath.Join(store.dir, clicksFile), 0o700))
+	require.NoError(t, os.Mkdir(store.meta(clicksFile), 0o700))
 	s.Interaction(blockActions(t))
 	l, err := store.Listener()
 	require.NoError(t, err)
