@@ -31,7 +31,11 @@ The first line printed is "ID: <file ID>".`,
 			return runUpload(args[0], title, nil)
 		},
 	}
-	cmd.Flags().StringVar(&title, "title", "", "File title (default: the file name)")
+	cmd.Flags().StringVar(&title, "title", "", "File title (default: the file name); the same as 'messages send --file-title'")
+	// The name 'messages send' gives the same option, so a guess from one
+	// command works in the other.
+	cmd.Flags().StringVar(&title, "file-title", "", "File title (same as --title)")
+	_ = cmd.Flags().MarkHidden("file-title")
 	return cmd
 }
 

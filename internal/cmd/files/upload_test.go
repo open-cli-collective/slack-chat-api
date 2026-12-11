@@ -96,3 +96,47 @@ func TestRunUpload_ReportsAFailedUpload(t *testing.T) {
 	assert.Contains(t, err.Error(), "get upload URL")
 	assert.Contains(t, err.Error(), "missing_scope")
 }
+
+func TestRunUpload_NamesTheStepThatFailed(t *testing.T) {
+	for _, step := range []struct{ name, failing, want string }{
+		{"upload", "/upload", "upload file"},
+		{"complete", "/files.completeUploadExternal", "complete upload"},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "art.png")
+			require.NoError(t, os.WriteFile(path, []byte("png"), 0o600))
+			var serverURL string
+			c, server := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == step.failing {
+					if r.URL.Path == "/upload" {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "file_upload_failed"})
+					return
+				}
+				switch r.URL.Path {
+				case "/files.getUploadURLExternal":
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "upload_url": serverURL + "/upload", "file_id": "F0ART"})
+				case "/upload":
+					w.WriteHeader(http.StatusOK)
+				}
+			})
+			defer server.Close()
+			serverURL = server.URL
+			out := captureOutput(t, func() {
+				err := runUpload(path, "", c)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), step.want)
+			})
+			assert.NotContains(t, out, "ID:", "no ID is printed for a file that did not finish uploading")
+		})
+	}
+}
+
+func TestNewUploadCmd_TakesFileTitleAsWell(t *testing.T) {
+	cmd := newUploadCmd()
+	require.NoError(t, cmd.ParseFlags([]string{"--file-title", "Poster"}))
+	assert.Equal(t, "Poster", cmd.Flags().Lookup("file-title").Value.String())
+	assert.True(t, cmd.Flags().Lookup("file-title").Hidden)
+}
