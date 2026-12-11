@@ -212,6 +212,14 @@ func stripControl(s string) string {
 	}, s)
 }
 
+// OneLine keeps text another workspace member or app set (a button's value,
+// an action id) to one line without control characters, for plain output.
+func OneLine(s string) string {
+	s = stripControl(s)
+	s = strings.ReplaceAll(s, "\n", " ")
+	return strings.ReplaceAll(s, "\t", " ")
+}
+
 func sanitizeSearchCell(s string) string {
 	s = stripControl(s)
 	s = strings.ReplaceAll(s, "\n", " ")

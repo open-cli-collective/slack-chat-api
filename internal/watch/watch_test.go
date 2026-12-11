@@ -117,6 +117,7 @@ type recorder struct {
 	// aliveBeforeConnected records Alive calls seen when Connected ran.
 	aliveBeforeConnected int
 	events               []json.RawMessage
+	interactions         []json.RawMessage
 }
 
 func (r *recorder) Connected() {
@@ -129,6 +130,11 @@ func (r *recorder) Alive() { r.mu.Lock(); r.alive++; r.mu.Unlock() }
 func (r *recorder) Event(ev json.RawMessage) {
 	r.mu.Lock()
 	r.events = append(r.events, ev)
+	r.mu.Unlock()
+}
+func (r *recorder) Interaction(payload json.RawMessage) {
+	r.mu.Lock()
+	r.interactions = append(r.interactions, payload)
 	r.mu.Unlock()
 }
 
@@ -196,11 +202,13 @@ func TestListen_AcknowledgesEnvelopesDeliversEventsAndReconnectsWhenAsked(t *tes
 	done := make(chan error, 1)
 	go func() { done <- Listen(ctx, open, rec, func(string, ...any) {}) }()
 
-	select {
-	case ack := <-acks:
-		assert.JSONEq(t, `{"envelope_id":"env-1"}`, ack)
-	case <-time.After(5 * time.Second):
-		t.Fatal("no acknowledgement")
+	for _, want := range []string{`{"envelope_id":"env-1"}`, `{"envelope_id":"env-2"}`} {
+		select {
+		case ack := <-acks:
+			assert.JSONEq(t, want, ack)
+		case <-time.After(5 * time.Second):
+			t.Fatal("no acknowledgement")
+		}
 	}
 	for i := 0; i < 2; i++ {
 		select {
@@ -218,6 +226,8 @@ func TestListen_AcknowledgesEnvelopesDeliversEventsAndReconnectsWhenAsked(t *tes
 	assert.Zero(t, rec.aliveBeforeConnected, "pings before hello must not count as alive, so Connected sees how long the listener was away")
 	require.Len(t, rec.events, 1)
 	assert.Contains(t, string(rec.events[0]), `"reaction":"eyes"`)
+	require.Len(t, rec.interactions, 1, "an interactive envelope's payload reaches the handler")
+	assert.Contains(t, string(rec.interactions[0]), `"type":"block_actions"`)
 }
 
 func TestListen_DialErrorDoesNotLogTheTicket(t *testing.T) {

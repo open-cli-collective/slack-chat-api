@@ -87,9 +87,14 @@ flag. Rules that keep a profile from touching the default bundle:
   that reads or writes `config.yml` asks the store it opened
   (`Store.Profiled`), and the one-time legacy migration never runs into a
   profile.
-- A command that keeps per-machine state outside the keyring refuses
-  `--profile`; add it to the refusal in `root.WireProfileSelection`, as `watch`
-  is.
+- A command that keeps per-machine state outside the keyring keeps it per
+  profile, as `watch` does: `keychain.StateProfile` names the profile ("" for
+  config.yml's own bundle, including `--profile` naming it), and the state of
+  another profile goes under `profiles/<name>/` in the command's directory.
+  Since the unnamed directory belongs to whichever profile `credential_ref`
+  names, the state records the profile it belongs to (`StateProfile`'s
+  owner) and refuses another, so a changed `credential_ref` is reported
+  rather than mixing two workspaces' state.
 
 Shared credential and state policy:
 
@@ -135,8 +140,17 @@ Local convenience copy, if present: `../.github`
 
 ## Watch
 
-`slck watch` keeps one file per watched message, and the listener's
-`listener.json`, under `watches/` in slck's data directory. Only the listener
+`slck watch` keeps one file per watched message (`<channel>_<ts>.json`) and
+the listener's `listener.json` under `watches/` in slck's data directory, or
+under `profiles/<name>/watches/` for `--profile <name>`, so each profile has
+its own listener. Its other files go in `meta/` there, because an earlier
+slck reads every `.json` file beside `listener.json` as a watch and skips
+directories; `List` reads only files named like a watch. `meta/clicks.json`
+holds the button clicks the listener received, and `meta/owner.json` records
+the profile the directory belongs to; `watch.Open` refuses a directory that
+another profile's state is in, which happens to `watches/` when config.yml's
+`credential_ref` moves to another profile, and the error says which
+directories to move. Only the listener
 (through `watch.Syncer`) changes a watch's messages, so a file's `activity`
 always matches them; writers across processes serialize on an OS file lock
 (flock, LockFileEx) on `.lock` in that directory, held only for file reads and
@@ -146,6 +160,24 @@ its connection within `LiveWithin` (75s; it pings every `PingEvery`, 20s) and
 fail otherwise. After a gap longer than `CatchUpAfter` the listener rereads
 every watched thread off the read loop and applies again the events that
 arrived meanwhile.
+
+The listener also passes each `interactive` envelope to `Syncer.Interaction`.
+A `block_actions` payload's clicks (who, which message, the button's
+`action_id` and `value`) are kept in `meta/clicks.json` for `KeepClicks` (30
+days, at most `MaxClicks`) and listed under a watched message's thread (the
+newest `MaxWatchClicks`), so its status changes on a click. The envelope is acknowledged before it is handled,
+as every envelope is, which is all Slack needs for a button. Slack sends an
+envelope again when its acknowledgement was lost, so a click is kept once,
+by its `action_ts`, message, user and `action_id`. A click that cannot be
+saved (a full disk) is recorded in `listener.json` (`clicks_lost`,
+`clicks_lost_at`), since Slack will not send it again; a later listener keeps
+that record for `KeepClicks`. `watch clicks` reads the file and, like
+`status`, fails while the listener is not connected, and fails as well when
+a click was lost after its `--since` (without `--since` it warns). Plain
+output and a watch's status keep each click's fields to one line without
+control characters, as the table output does. A bundle without a user token
+reads threads with its bot token; any other failure to read the user token
+(a locked keyring, a bad `credential_ref`) is returned, not passed over.
 
 ## Dependencies
 

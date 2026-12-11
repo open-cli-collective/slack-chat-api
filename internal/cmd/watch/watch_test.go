@@ -1,15 +1,33 @@
 package watch
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
+	"github.com/open-cli-collective/slack-chat-api/internal/output"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
 	"github.com/open-cli-collective/slack-chat-api/internal/watch"
 )
+
+func capture(t *testing.T, fn func()) string {
+	t.Helper()
+	var buf bytes.Buffer
+	orig := output.Writer
+	output.Writer = &buf
+	t.Cleanup(func() { output.Writer = orig })
+	fn()
+	return buf.String()
+}
 
 const ref = "C0123ABCD/1790000000.000100"
 
@@ -67,4 +85,120 @@ func TestWait_GivesUpAtTheTimeoutOrWhenTheWatchIsRemoved(t *testing.T) {
 	err = runWait(context.Background(), ref, 0, 10*time.Millisecond, s, time.Now)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not watched")
+}
+
+func TestClicks_ListsTheListenersClicksAfterSinceAndFailsWhenItIsGone(t *testing.T) {
+	s, _ := storeWith(t, true)
+	now := time.Now()
+	at := func(offset int) string { return fmt.Sprintf("%d.000001", now.Unix()-int64(offset)) }
+	_, err := s.AddClicks([]watch.Click{
+		{At: at(30), Channel: "C0123ABCD", MessageTS: "1790000000.000100", User: "U0333CCCC", ActionID: "pick_1", Value: "1"},
+		{At: at(20), Channel: "C0999ZZZZ", MessageTS: "1790000000.000200", User: "U0333CCCC", ActionID: "done"},
+		{At: at(10), Channel: "C0123ABCD", MessageTS: "1790000000.000100", User: "U0444DDDD", ActionID: "pick_2", Value: "two | 2"},
+	}, now)
+	require.NoError(t, err)
+
+	out := capture(t, func() {
+		output.OutputFormat = output.FormatTable
+		t.Cleanup(func() { output.OutputFormat = output.FormatText })
+		require.NoError(t, runClicks(s, at(25), "C0123ABCD", now))
+	})
+	assert.Equal(t, []string{
+		"ACTION_TS | CHANNEL | MESSAGE_TS | USER_ID | ACTION_ID | VALUE",
+		at(10) + " | C0123ABCD | 1790000000.000100 | U0444DDDD | pick_2 | two ¦ 2",
+	}, strings.Split(strings.TrimSpace(out), "\n"))
+
+	gone, _ := storeWith(t, false)
+	err = runClicks(gone, "", "", now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the listener is")
+
+	err = runClicks(s, "yesterday", "", now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is not a Slack ts")
+}
+
+func TestClicks_KeepsTextTheAppSetToOneCleanLine(t *testing.T) {
+	s, _ := storeWith(t, true)
+	now := time.Now()
+	_, err := s.AddClicks([]watch.Click{{At: fmt.Sprintf("%d.000001", now.Unix()-5), Channel: "C0123ABCD", MessageTS: "1790000000.000100", User: "U0444DDDD", ActionID: "pick\x1b[2J", Value: "\x1b]0;title\x07two\nlines"}}, now)
+	require.NoError(t, err)
+	out := capture(t, func() { require.NoError(t, runClicks(s, "", "", now)) })
+	assert.NotContains(t, out, "\x1b")
+	assert.Contains(t, out, "U0444DDDD clicked pick[2J (]0;titletwo lines)")
+}
+
+func TestClicks_FailsWhenTheListenerLostAClickAfterSince(t *testing.T) {
+	s, _ := storeWith(t, true)
+	now := time.Now()
+	at := func(offset int) string { return fmt.Sprintf("%d.000001", now.Unix()-int64(offset)) }
+	l, err := s.Listener()
+	require.NoError(t, err)
+	l.ClicksLost = "disk full"
+	l.ClicksLostAt = now.Add(-15 * time.Second)
+	require.NoError(t, s.SaveListener(l))
+
+	err = runClicks(s, at(30), "", now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "could not keep a click")
+	assert.Contains(t, err.Error(), "disk full")
+	require.NoError(t, runClicks(s, at(5), "", now), "the loss came before --since")
+
+	var stderr bytes.Buffer
+	orig := output.ErrWriter
+	output.ErrWriter = &stderr
+	t.Cleanup(func() { output.ErrWriter = orig })
+	capture(t, func() { require.NoError(t, runClicks(s, "", "", now)) })
+	assert.Contains(t, stderr.String(), "warning: the listener could not keep a click")
+}
+
+func TestThreadClient_FallsBackToTheBotOnlyWithoutAUserToken(t *testing.T) {
+	user := client.NewWithConfig("http://user.invalid", "xoxp-user", nil)
+	bot := client.NewWithConfig("http://bot.invalid", "xoxb-bot", nil)
+	missing := fmt.Errorf("user token required: %w", keychain.ErrMissingUserToken)
+	locked := errors.New("read user_token from slack-chat-api/default: keyring locked")
+	for _, c := range []struct {
+		name    string
+		user    func() (*client.Client, error)
+		bot     func() (*client.Client, error)
+		want    *client.Client
+		wantErr string
+	}{
+		{"the user token", func() (*client.Client, error) { return user, nil }, nil, user, ""},
+		{"no user token, a bot token", func() (*client.Client, error) { return nil, missing }, func() (*client.Client, error) { return bot, nil }, bot, ""},
+		{"no token at all", func() (*client.Client, error) { return nil, missing }, func() (*client.Client, error) { return nil, keychain.ErrMissingBotToken }, nil, "and no bot token either"},
+		{"a keyring that fails", func() (*client.Client, error) { return nil, locked }, nil, nil, "keyring locked"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bot := c.bot
+			if bot == nil {
+				bot = func() (*client.Client, error) { t.Fatal("the bot token is not read"); return nil, nil }
+			}
+			got, err := threadClientFrom(c.user, bot)
+			if c.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), c.wantErr)
+				if c.name == "no token at all" {
+					assert.ErrorIs(t, err, keychain.ErrMissingUserToken)
+					assert.ErrorIs(t, err, keychain.ErrMissingBotToken)
+				}
+				return
+			}
+			require.NoError(t, err)
+			assert.Same(t, c.want, got)
+		})
+	}
+}
+
+func TestThreadClient_ReadsWithTheBotWhenTheBundleHasNoUserToken(t *testing.T) {
+	testutil.Setup(t)
+	st, err := keychain.Open()
+	require.NoError(t, err)
+	require.NoError(t, st.SetBotToken("xoxb-test-only"))
+	require.NoError(t, st.Close())
+	_, err = client.NewUserClient()
+	require.ErrorIs(t, err, keychain.ErrMissingUserToken)
+	c, err := threadClient()
+	require.NoError(t, err)
+	assert.NotNil(t, c)
 }

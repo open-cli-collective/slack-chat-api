@@ -40,9 +40,16 @@ type Watch struct {
 	AddedAt   time.Time        `json:"added_at"`
 	ExpiresAt time.Time        `json:"expires_at"`
 	Messages  []client.Message `json:"messages"`
-	// Activity is Messages rendered as `slck messages read` prints them. It
-	// changes only when the thread does.
+	// Clicks are the button clicks on the watched message, oldest first.
+	Clicks []Click `json:"clicks,omitempty"`
+	// Activity is Messages rendered as `slck messages read` prints them,
+	// then the clicks. It changes only when the thread or the clicks do.
 	Activity string `json:"activity"`
+}
+
+// render renders the watch's thread and clicks with r.
+func (w *Watch) render(r Render) string {
+	return r(w.Messages) + renderClicks(w.Clicks)
 }
 
 // Ref is the watched message's ref.
@@ -70,6 +77,11 @@ type Listener struct {
 	// LastOK is when the connection last answered a ping. A stopped
 	// listener clears it.
 	LastOK time.Time `json:"last_ok,omitempty"`
+	// ClicksLost is why the listener could not keep a click it received,
+	// and ClicksLostAt when. Slack does not send an acknowledged click
+	// again, so clicks after that time may be missing.
+	ClicksLost   string    `json:"clicks_lost,omitempty"`
+	ClicksLostAt time.Time `json:"clicks_lost_at,omitempty"`
 }
 
 // Live reports whether the listener confirmed its connection recently.
@@ -93,21 +105,95 @@ type Store struct {
 	dir string
 }
 
-// Open returns the store in slck's data directory, creating it.
-func Open() (*Store, error) {
+// Open returns a profile's store in slck's data directory, creating it:
+// `watches/` for config.yml's own bundle (profile ""), and
+// `profiles/<profile>/watches/` for another, so each workspace keeps its own
+// watches, clicks and listener. owner names the bundle the store serves; the
+// store records it on first use and refuses another, since `watches/` passes
+// to another bundle when config.yml's credential_ref changes.
+func Open(profile, owner string) (*Store, error) {
+	sub, err := storeDir(profile)
+	if err != nil {
+		return nil, err
+	}
 	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
 	if err != nil {
 		return nil, err
 	}
-	return OpenDir(filepath.Join(base, "watches"))
+	s, err := OpenDir(filepath.Join(base, sub))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.claim(owner); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+const ownerFile = "owner.json"
+
+type ownerRecord struct {
+	Profile string `json:"profile"`
+}
+
+// claim records owner as the store's profile, or refuses when another
+// profile's state is there.
+func (s *Store) claim(owner string) error {
+	if owner == "" {
+		return nil
+	}
+	return s.withLock(func() error {
+		var rec ownerRecord
+		err := readJSON(s.meta(ownerFile), &rec)
+		if errors.Is(err, os.ErrNotExist) || (err == nil && rec.Profile == "") {
+			return writeJSON(s.meta(ownerFile), ownerRecord{Profile: owner})
+		}
+		if err != nil {
+			return err
+		}
+		if rec.Profile != owner {
+			return fmt.Errorf("%s holds profile %q's watches and clicks, but profile %q uses it now (config.yml's credential_ref changed). Stop any `slck watch listen` running for either profile, move the directory to profiles/%s/watches beside it, move profiles/%s/watches here if it exists, and start the listeners again", s.dir, rec.Profile, owner, rec.Profile, owner)
+		}
+		return nil
+	})
+}
+
+// storeDir is a profile's store under slck's data directory.
+func storeDir(profile string) (string, error) {
+	if profile == "" {
+		return "watches", nil
+	}
+	if profile == "." || profile == ".." || filepath.Base(profile) != profile {
+		return "", fmt.Errorf("profile %q cannot name a directory", profile)
+	}
+	return filepath.Join("profiles", profile, "watches"), nil
 }
 
 // OpenDir returns the store in dir, creating it.
 func OpenDir(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, metaDir), 0o700); err != nil {
 		return nil, fmt.Errorf("creating watch directory: %w", err)
 	}
 	return &Store{dir: dir}, nil
+}
+
+// metaDir holds the store's files that are not watches (the clicks, the
+// owner), apart from the watch files: an earlier slck lists every .json file
+// beside listener.json as a watch, and skips directories.
+const metaDir = "meta"
+
+func (s *Store) meta(name string) string {
+	return filepath.Join(s.dir, metaDir, name)
+}
+
+// isWatchFile reports whether name is a watch's file: <channel>_<ts>.json.
+func isWatchFile(name string) bool {
+	base, ok := strings.CutSuffix(name, ".json")
+	if !ok || strings.HasPrefix(base, ".") {
+		return false
+	}
+	i := strings.LastIndex(base, "_")
+	return i > 0 && ValidTS(base[i+1:])
 }
 
 const listenerFile = "listener.json"
@@ -136,7 +222,7 @@ func (s *Store) List() ([]*Watch, error) {
 	}
 	var watches []*Watch
 	for _, e := range entries {
-		if e.IsDir() || e.Name() == listenerFile || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() || !isWatchFile(e.Name()) {
 			continue
 		}
 		var w Watch
