@@ -261,7 +261,7 @@ or `op read ... | slck set-credential --key bot_token --stdin`.
    <details>
    <summary><strong>Extended manifest</strong> — every read scope slck can use, plus all writes (DMs, group DMs, file uploads, canvas CRUD, etc.)</summary>
 
-   Use this if you want maximum capability out of the box — writing to DMs and group DMs, uploading file attachments to any channel/DM/group-DM, creating/editing/deleting canvases, resolving `@subteam` mentions, extended user profile data, etc. Every scope here is either needed by an existing slck command or unlocks a capability that commonly extends one (e.g. `im:write` to send DMs, `files:write` for `slck messages send --file`, `canvases:write` for `slck canvas create`).
+   Use this if you want maximum capability out of the box — writing to DMs and group DMs, uploading file attachments to any channel/DM/group-DM, creating/editing/deleting canvases, resolving `@subteam` mentions, extended user profile data, etc. Every scope here is either needed by an existing slck command or unlocks a capability that commonly extends one (e.g. `im:write` to send DMs, `files:write` for `slck messages send --file` and `slck files upload`, `canvases:write` for `slck canvas create`).
 
    ```json
    {
@@ -468,7 +468,7 @@ The **extended manifest** (see the collapsible section above) adds these capabil
 |-------|---------|
 | `im:write` | Open new DMs to post to |
 | `mpim:write` | Open new multi-person DMs (group DMs) to post to |
-| `files:write` | Upload files — `slck messages send --file` in any channel/DM/group-DM |
+| `files:write` | Upload files — `slck files upload` (shared nowhere) and `slck messages send --file` in any channel/DM/group-DM |
 | `canvases:write` | Create, edit, delete canvases — `slck canvas create/edit/delete` |
 | `groups:write` | Create/archive private channels |
 | `chat:write.public` | Post to public channels the bot isn't a member of |
@@ -886,13 +886,26 @@ slck files download F0AHF3NUSQK --output report.pdf
 
 # Download using a Slack file URL
 slck files download "https://files.slack.com/files-pri/T.../F0AHF3NUSQK/file.csv"
+
+# Upload a picture without posting it, to show it in a Block Kit message
+slck files upload poster.png
+# ID: F0POSTER1
+slck messages send C1234567890 "Poster" --blocks '[{"type":"image","slack_file":{"id":"F0POSTER1"},"alt_text":"Poster"}]'
 ```
+
+`files upload` shares the file nowhere: it stays private to whoever uploaded it
+until a message refers to it, as an `image` block's `slack_file` does, which
+shows the picture in that message instead of as a reply of its own. Slack shows
+PNG, JPEG and GIF files that way. Use `messages send --file` to post a file as a
+message.
 
 #### Files Command Reference
 
 | Command | Flags | Description |
 |---------|-------|-------------|
 | `download <file-id-or-url>` | `--output`, `-O` | Download a Slack file |
+| `get <file-id-or-url>` | | Show a file's metadata |
+| `upload <path>` | `--title` (also `--file-title`) | Upload a file without posting it, and print its ID |
 
 ### Canvas
 
