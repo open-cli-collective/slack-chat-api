@@ -137,6 +137,6 @@ func TestRunUpload_NamesTheStepThatFailed(t *testing.T) {
 func TestNewUploadCmd_TakesFileTitleAsWell(t *testing.T) {
 	cmd := newUploadCmd()
 	require.NoError(t, cmd.ParseFlags([]string{"--file-title", "Poster"}))
-	assert.Equal(t, "Poster", cmd.Flags().Lookup("file-title").Value.String())
+	assert.Equal(t, "Poster", cmd.Flags().Lookup("title").Value.String(), "both names set the one title")
 	assert.True(t, cmd.Flags().Lookup("file-title").Hidden)
 }
