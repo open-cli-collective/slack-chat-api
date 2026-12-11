@@ -436,8 +436,10 @@ the tokens and leaves `config.yml`, which describes the default set, as it
 is. `set-credential` takes `--ref` or `--profile`, not both. `config clear
 --profile <name>` removes that profile's credentials and refuses `--all`.
 `slck watch` keeps each profile's followed messages, clicks and listener
-apart, so one listener runs per profile. A profile name uses letters,
-digits, `_` and `-`.
+apart, so one listener runs per profile. The default set's watch state
+belongs to the profile `credential_ref` names when it is first used; after
+`credential_ref` changes, `slck watch` refuses that state and says which
+directories to move. A profile name uses letters, digits, `_` and `-`.
 
 ### Required Scopes
 

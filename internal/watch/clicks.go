@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/open-cli-collective/slack-chat-api/internal/output"
 )
 
 // Click is one press of a button in a message, as Slack sends it in a
@@ -106,17 +108,46 @@ func tsTime(ts string) time.Time {
 	return time.Unix(n, 0)
 }
 
-// tsBefore orders two Slack ts values as numbers.
+// ValidTS reports whether text is a Slack ts: digits, optionally a dot and
+// more digits.
+func ValidTS(text string) bool {
+	secs, frac, dotted := strings.Cut(text, ".")
+	return secs != "" && allDigits(secs) && (!dotted || (frac != "" && allDigits(frac)))
+}
+
+func allDigits(text string) bool {
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// tsBefore orders two Slack ts values as numbers: the seconds by value, then
+// the fractions with the shorter padded, so ".5" comes after ".000001".
 func tsBefore(a, b string) bool {
 	as, af, _ := strings.Cut(a, ".")
 	bs, bf, _ := strings.Cut(b, ".")
+	as, bs = strings.TrimLeft(as, "0"), strings.TrimLeft(bs, "0")
 	if len(as) != len(bs) {
 		return len(as) < len(bs)
 	}
 	if as != bs {
 		return as < bs
 	}
+	for len(af) < len(bf) {
+		af += "0"
+	}
+	for len(bf) < len(af) {
+		bf += "0"
+	}
 	return af < bf
+}
+
+// key names a click, so a payload Slack sends again is kept once.
+func (c Click) key() string {
+	return strings.Join([]string{c.At, c.Channel, c.MessageTS, c.User, c.ActionID}, "\x00")
 }
 
 // TSAfter reports whether Slack ts a comes after b.
@@ -134,17 +165,33 @@ func (s *Store) Clicks() ([]Click, error) {
 }
 
 // AddClicks keeps new clicks, dropping those older than KeepClicks before
-// now and the oldest past MaxClicks.
-func (s *Store) AddClicks(added []Click, now time.Time) error {
-	return s.withLock(func() error {
-		clicks, err := s.Clicks()
+// now and the oldest past MaxClicks. A click it already keeps (Slack sends a
+// payload again when its acknowledgement was lost) is kept once. Returns
+// the clicks it added.
+func (s *Store) AddClicks(clicks []Click, now time.Time) ([]Click, error) {
+	var added []Click
+	err := s.withLock(func() error {
+		existing, err := s.Clicks()
 		if err != nil {
 			return err
 		}
-		clicks = append(clicks, added...)
-		sort.SliceStable(clicks, func(i, j int) bool { return tsBefore(clicks[i].At, clicks[j].At) })
-		kept := clicks[:0]
+		seen := make(map[string]bool, len(existing))
+		for _, c := range existing {
+			seen[c.key()] = true
+		}
 		for _, c := range clicks {
+			if !seen[c.key()] {
+				seen[c.key()] = true
+				added = append(added, c)
+			}
+		}
+		if len(added) == 0 {
+			return nil
+		}
+		all := append(existing, added...)
+		sort.SliceStable(all, func(i, j int) bool { return tsBefore(all[i].At, all[j].At) })
+		kept := all[:0]
+		for _, c := range all {
 			if at := tsTime(c.At); at.IsZero() || now.Sub(at) <= KeepClicks {
 				kept = append(kept, c)
 			}
@@ -154,6 +201,20 @@ func (s *Store) AddClicks(added []Click, now time.Time) error {
 		}
 		return writeJSON(filepath.Join(s.dir, clicksFile), kept)
 	})
+	if err != nil {
+		return nil, err
+	}
+	return added, nil
+}
+
+// HasClick reports whether clicks holds c.
+func HasClick(clicks []Click, c Click) bool {
+	for _, k := range clicks {
+		if k.key() == c.key() {
+			return true
+		}
+	}
+	return false
 }
 
 // renderClicks lists a watched message's clicks under its thread, so
@@ -170,9 +231,9 @@ func renderClicks(clicks []Click) string {
 		if !at.IsZero() {
 			when = at.Local().Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(&b, "  %s  %s clicked %s", when, c.User, c.ActionID)
+		fmt.Fprintf(&b, "  %s  %s clicked %s", when, output.OneLine(c.User), output.OneLine(c.ActionID))
 		if c.Value != "" {
-			fmt.Fprintf(&b, " (%s)", c.Value)
+			fmt.Fprintf(&b, " (%s)", output.OneLine(c.Value))
 		}
 		b.WriteString("\n")
 	}

@@ -86,26 +86,25 @@ func Profile() string {
 }
 
 // StateProfile names the profile whose per-machine state a command keeps
-// apart: "" for config.yml's own bundle (no --profile, or --profile naming
-// the configured profile), else the --profile name. It reads config.yml
-// only, never the keyring.
-func StateProfile() (string, error) {
-	p := Profile()
-	if p == "" {
-		return "", nil
-	}
+// apart, and the profile the bundle is. key is "" for config.yml's own
+// bundle (no --profile, or --profile naming the configured profile), else
+// the --profile name; owner is the bundle's profile name either way, so a
+// store can tell when config.yml's credential_ref moved to another profile.
+// It reads config.yml only, never the keyring.
+func StateProfile() (key, owner string, err error) {
 	cfg, err := config.LoadForRuntime()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	_, configured, err := credstore.ParseRef(cfg.CredentialRef)
 	if err != nil {
-		return "", fmt.Errorf("invalid credential_ref %q: %w", cfg.CredentialRef, err)
+		return "", "", fmt.Errorf("invalid credential_ref %q: %w", cfg.CredentialRef, err)
 	}
-	if p == configured {
-		return "", nil
+	p := Profile()
+	if p == "" || p == configured {
+		return "", configured, nil
 	}
-	return p, nil
+	return p, p, nil
 }
 
 // applyProfile points cfg at the selected profile's bundle under the same

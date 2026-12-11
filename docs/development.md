@@ -91,6 +91,10 @@ flag. Rules that keep a profile from touching the default bundle:
   profile, as `watch` does: `keychain.StateProfile` names the profile ("" for
   config.yml's own bundle, including `--profile` naming it), and the state of
   another profile goes under `profiles/<name>/` in the command's directory.
+  Since the unnamed directory belongs to whichever profile `credential_ref`
+  names, the state records the profile it belongs to (`StateProfile`'s
+  owner) and refuses another, so a changed `credential_ref` is reported
+  rather than mixing two workspaces' state.
 
 Shared credential and state policy:
 
@@ -139,7 +143,11 @@ Local convenience copy, if present: `../.github`
 `slck watch` keeps one file per watched message, the listener's
 `listener.json` and the button clicks it received (`clicks.json`) under
 `watches/` in slck's data directory, or under `profiles/<name>/watches/` for
-`--profile <name>`, so each workspace has its own listener. Only the listener
+`--profile <name>`, so each profile has its own listener. `owner.json` records
+the profile the directory belongs to; `watch.Open` refuses a directory that
+another profile's state is in, which happens to `watches/` when config.yml's
+`credential_ref` moves to another profile, and the error says which
+directories to move. Only the listener
 (through `watch.Syncer`) changes a watch's messages, so a file's `activity`
 always matches them; writers across processes serialize on an OS file lock
 (flock, LockFileEx) on `.lock` in that directory, held only for file reads and
@@ -155,9 +163,18 @@ A `block_actions` payload's clicks (who, which message, the button's
 `action_id` and `value`) are kept in `clicks.json` for `KeepClicks` (30 days,
 at most `MaxClicks`) and listed under a watched message's thread, so its
 status changes on a click. The envelope is acknowledged before it is handled,
-as every envelope is, which is all Slack needs for a button. `watch clicks`
-reads the file and, like `status`, fails while the listener is not
-connected. A bundle without a user token reads threads with its bot token.
+as every envelope is, which is all Slack needs for a button. Slack sends an
+envelope again when its acknowledgement was lost, so a click is kept once,
+by its `action_ts`, message, user and `action_id`. A click that cannot be
+saved (a full disk) is recorded in `listener.json` (`clicks_lost`,
+`clicks_lost_at`), since Slack will not send it again; a later listener keeps
+that record for `KeepClicks`. `watch clicks` reads the file and, like
+`status`, fails while the listener is not connected, and fails as well when
+a click was lost after its `--since` (without `--since` it warns). Plain
+output and a watch's status keep each click's fields to one line without
+control characters, as the table output does. A bundle without a user token
+reads threads with its bot token; any other failure to read the user token
+(a locked keyring, a bad `credential_ref`) is returned, not passed over.
 
 ## Dependencies
 

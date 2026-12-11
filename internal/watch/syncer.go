@@ -120,6 +120,13 @@ func (s *Syncer) refresh(w *Watch) error {
 func (s *Syncer) Connected() {
 	s.stateMu.Lock()
 	now := s.now()
+	if s.state.ConnectedSince.IsZero() {
+		// A new listener keeps an earlier one's record of lost clicks while
+		// those clicks would still be kept.
+		if prev, err := s.store.Listener(); err == nil && !prev.ClicksLostAt.IsZero() && now.Sub(prev.ClicksLostAt) <= KeepClicks {
+			s.state.ClicksLost, s.state.ClicksLostAt = prev.ClicksLost, prev.ClicksLostAt
+		}
+	}
 	gap := s.state.LastOK.IsZero() || now.Sub(s.state.LastOK) > CatchUpAfter
 	if s.state.ConnectedSince.IsZero() || gap {
 		s.state.ConnectedSince = now
@@ -239,15 +246,29 @@ func (s *Syncer) Interaction(payload json.RawMessage) {
 	if len(clicks) == 0 {
 		return
 	}
-	if err := s.store.AddClicks(clicks, s.now()); err != nil {
+	added, err := s.store.AddClicks(clicks, s.now())
+	if err != nil {
+		// The envelope is acknowledged: Slack will not send it again, so
+		// `watch clicks` reports the loss.
 		s.logf("saving clicks: %v", err)
+		s.stateMu.Lock()
+		s.state.ClicksLost = err.Error()
+		s.state.ClicksLostAt = s.now()
+		if err := s.store.SaveListener(s.state); err != nil {
+			s.logf("saving listener state: %v", err)
+		}
+		s.stateMu.Unlock()
+		added = clicks
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, c := range clicks {
+	for _, c := range added {
 		ref := messageref.Ref{ChannelID: c.Channel, TS: c.MessageTS}
 		s.logf("%s: %s clicked %s", ref, c.User, c.ActionID)
 		err := s.store.Modify(ref, func(w *Watch) bool {
+			if HasClick(w.Clicks, c) {
+				return false
+			}
 			w.Clicks = append(w.Clicks, c)
 			w.Activity = w.render(s.render.Cached)
 			return true

@@ -77,6 +77,11 @@ type Listener struct {
 	// LastOK is when the connection last answered a ping. A stopped
 	// listener clears it.
 	LastOK time.Time `json:"last_ok,omitempty"`
+	// ClicksLost is why the listener could not keep a click it received,
+	// and ClicksLostAt when. Slack does not send an acknowledged click
+	// again, so clicks after that time may be missing.
+	ClicksLost   string    `json:"clicks_lost,omitempty"`
+	ClicksLostAt time.Time `json:"clicks_lost_at,omitempty"`
 }
 
 // Live reports whether the listener confirmed its connection recently.
@@ -103,8 +108,10 @@ type Store struct {
 // Open returns a profile's store in slck's data directory, creating it:
 // `watches/` for config.yml's own bundle (profile ""), and
 // `profiles/<profile>/watches/` for another, so each workspace keeps its own
-// watches, clicks and listener.
-func Open(profile string) (*Store, error) {
+// watches, clicks and listener. owner names the bundle the store serves; the
+// store records it on first use and refuses another, since `watches/` passes
+// to another bundle when config.yml's credential_ref changes.
+func Open(profile, owner string) (*Store, error) {
 	sub, err := storeDir(profile)
 	if err != nil {
 		return nil, err
@@ -113,7 +120,42 @@ func Open(profile string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return OpenDir(filepath.Join(base, sub))
+	s, err := OpenDir(filepath.Join(base, sub))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.claim(owner); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+const ownerFile = "owner.json"
+
+type ownerRecord struct {
+	Profile string `json:"profile"`
+}
+
+// claim records owner as the store's profile, or refuses when another
+// profile's state is there.
+func (s *Store) claim(owner string) error {
+	if owner == "" {
+		return nil
+	}
+	return s.withLock(func() error {
+		var rec ownerRecord
+		err := readJSON(filepath.Join(s.dir, ownerFile), &rec)
+		if errors.Is(err, os.ErrNotExist) || (err == nil && rec.Profile == "") {
+			return writeJSON(filepath.Join(s.dir, ownerFile), ownerRecord{Profile: owner})
+		}
+		if err != nil {
+			return err
+		}
+		if rec.Profile != owner {
+			return fmt.Errorf("%s holds profile %q's watches and clicks, but profile %q uses it now (config.yml's credential_ref changed). Stop any `slck watch listen` running for either profile, move the directory to profiles/%s/watches beside it, move profiles/%s/watches here if it exists, and start the listeners again", s.dir, rec.Profile, owner, rec.Profile, owner)
+		}
+		return nil
+	})
 }
 
 // storeDir is a profile's store under slck's data directory.
@@ -161,7 +203,7 @@ func (s *Store) List() ([]*Watch, error) {
 	}
 	var watches []*Watch
 	for _, e := range entries {
-		if e.IsDir() || e.Name() == listenerFile || e.Name() == clicksFile || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() || e.Name() == listenerFile || e.Name() == clicksFile || e.Name() == ownerFile || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		var w Watch

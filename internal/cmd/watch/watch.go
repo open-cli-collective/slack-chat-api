@@ -63,7 +63,7 @@ lists them, and a watched message's status lists its own.
 
 Each profile has its own watches, clicks and listener: 'slck --profile
 <name> watch ...' uses that profile's tokens and keeps its state apart, so
-one listener runs per workspace. A bundle without a user token reads
+one listener runs per profile. A bundle without a user token reads
 threads with its bot token.
 
 Examples:
@@ -80,26 +80,36 @@ Examples:
 
 // openStore opens the watch store of the profile --profile selects.
 func openStore() (*watch.Store, error) {
-	profile, err := keychain.StateProfile()
+	key, owner, err := keychain.StateProfile()
 	if err != nil {
 		return nil, err
 	}
-	return watch.Open(profile)
+	return watch.Open(key, owner)
 }
 
 // threadClient reads threads with the bundle's user token, or with its bot
 // token when the bundle has no user token (an app that only posts and takes
 // button clicks). A bot reads only the conversations it is in.
 func threadClient() (*client.Client, error) {
-	user, err := client.NewUserClient()
+	return threadClientFrom(client.NewUserClient, client.NewBotClient)
+}
+
+// threadClientFrom falls back to the bot only when the bundle has no user
+// token. Any other failure (a locked keyring, a bad credential_ref) is
+// returned as it is, so a read never quietly loses the user's access.
+func threadClientFrom(user, bot func() (*client.Client, error)) (*client.Client, error) {
+	c, err := user()
 	if err == nil {
-		return user, nil
+		return c, nil
 	}
-	bot, botErr := client.NewBotClient()
+	if !errors.Is(err, keychain.ErrMissingUserToken) {
+		return nil, err
+	}
+	b, botErr := bot()
 	if botErr != nil {
 		return nil, fmt.Errorf("%w (and no bot token either: %v)", err, botErr)
 	}
-	return bot, nil
+	return b, nil
 }
 
 func newAddCmd() *cobra.Command {
@@ -336,7 +346,7 @@ func newListenCmd() *cobra.Command {
 watched thread's file up to date. Runs until interrupted; reconnects when the
 connection drops or Slack asks for a new one. Logs to standard error.
 
-Only one listener runs at a time. Keep it running as a service (a launchd
+Only one listener runs per profile at a time. Keep it running as a service (a launchd
 agent, a systemd user service). See 'slck watch --help' for the app setup.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -385,7 +395,9 @@ oldest first: when, the message, who clicked, and the button's action_id and
 value. Reads the local file only. Clicks are kept for 30 days.
 
 Fails when the listener is not connected, since clicks made meanwhile are
-missing: Slack does not send them again.
+missing: Slack does not send them again. Fails too when the listener could
+not keep a click after --since (a full disk, for example); without --since
+it warns about that on standard error and lists what it kept.
 
 With --output table: ACTION_TS | CHANNEL | MESSAGE_TS | USER_ID | ACTION_ID | VALUE,
 one click per line.`,
@@ -404,12 +416,23 @@ one click per line.`,
 }
 
 func runClicks(store *watch.Store, since, channel string, now time.Time) error {
+	if since != "" && !watch.ValidTS(since) {
+		return fmt.Errorf("--since %q is not a Slack ts (seconds, a dot and microseconds)", since)
+	}
 	l, err := store.Listener()
 	if err != nil {
 		return err
 	}
 	if !l.Live(now) {
 		return fmt.Errorf("the listener is %s", l.Describe(now))
+	}
+	if !l.ClicksLostAt.IsZero() {
+		lost := fmt.Sprintf("the listener could not keep a click at %s (%s); clicks after that may be missing", l.ClicksLostAt.Local().Format("2006-01-02 15:04"), l.ClicksLost)
+		if since == "" {
+			_, _ = fmt.Fprintf(output.ErrWriter, "warning: %s\n", lost)
+		} else if !watch.TSAfter(since, fmt.Sprintf("%d.%06d", l.ClicksLostAt.Unix(), l.ClicksLostAt.Nanosecond()/1000)) {
+			return errors.New(lost)
+		}
 	}
 	all, err := store.Clicks()
 	if err != nil {
@@ -434,9 +457,9 @@ func runClicks(store *watch.Store, since, channel string, now time.Time) error {
 		return nil
 	}
 	for _, c := range clicks {
-		output.Printf("%s  %s/%s  %s clicked %s", c.At, c.Channel, c.MessageTS, c.User, c.ActionID)
+		output.Printf("%s  %s/%s  %s clicked %s", output.OneLine(c.At), output.OneLine(c.Channel), output.OneLine(c.MessageTS), output.OneLine(c.User), output.OneLine(c.ActionID))
 		if c.Value != "" {
-			output.Printf(" (%s)", c.Value)
+			output.Printf(" (%s)", output.OneLine(c.Value))
 		}
 		output.Printf("\n")
 	}

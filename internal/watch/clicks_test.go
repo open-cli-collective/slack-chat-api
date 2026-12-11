@@ -1,10 +1,12 @@
 package watch
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +21,13 @@ func blockActions(t *testing.T) json.RawMessage {
 	data, err := os.ReadFile(filepath.Join("testdata", "block-actions.json"))
 	require.NoError(t, err)
 	return data
+}
+
+func add(t *testing.T, store *Store, clicks []Click, now time.Time) []Click {
+	t.Helper()
+	added, err := store.AddClicks(clicks, now)
+	require.NoError(t, err)
+	return added
 }
 
 func TestParseClicks_ReadsTheButtonTheMessageAndWhoClicked(t *testing.T) {
@@ -43,8 +52,8 @@ func TestStore_KeepsClicksForThirtyDaysAndApartFromWatches(t *testing.T) {
 	old := Click{At: fmt.Sprintf("%d.000001", now.Add(-31*24*time.Hour).Unix()), Channel: "C1", MessageTS: "1.1", User: "U1", ActionID: "a"}
 	recent := Click{At: fmt.Sprintf("%d.000001", now.Add(-time.Hour).Unix()), Channel: "C1", MessageTS: "1.1", User: "U1", ActionID: "b"}
 	newer := Click{At: fmt.Sprintf("%d.000002", now.Add(-time.Hour).Unix()), Channel: "C1", MessageTS: "1.1", User: "U1", ActionID: "c"}
-	require.NoError(t, store.AddClicks([]Click{newer, old}, now))
-	require.NoError(t, store.AddClicks([]Click{recent}, now))
+	add(t, store, []Click{newer, old}, now)
+	add(t, store, []Click{recent}, now)
 	clicks, err := store.Clicks()
 	require.NoError(t, err)
 	assert.Equal(t, []Click{recent, newer}, clicks, "oldest first, the expired one dropped")
@@ -56,6 +65,41 @@ func TestStore_KeepsClicksForThirtyDaysAndApartFromWatches(t *testing.T) {
 	assert.True(t, TSAfter("10000000000.000000", "9999999999.999999"))
 }
 
+func TestTSAfter_OrdersTsValuesAsNumbers(t *testing.T) {
+	for _, c := range []struct {
+		a, b  string
+		after bool
+	}{
+		{"1790000000.5", "1790000000.000001", true},
+		{"1790000000.000001", "1790000000.5", false},
+		{"1790000000.5", "1790000000.500000", false},
+		{"1790000000.500000", "1790000000.5", false},
+		{"1790000000", "1789999999.999999", true},
+		{"1790000000.000001", "1790000000", true},
+		{"01790000000.000002", "1790000000.000001", true},
+	} {
+		assert.Equal(t, c.after, TSAfter(c.a, c.b), "%s after %s", c.a, c.b)
+	}
+	for ts, valid := range map[string]bool{"1790000000.000001": true, "1790000000": true, "": false, "1790000000.": false, ".5": false, "17x.1": false, "1.1.1": false, "-1.0": false} {
+		assert.Equal(t, valid, ValidTS(ts), ts)
+	}
+}
+
+func TestStore_KeepsAClickSlackSendsAgainOnce(t *testing.T) {
+	store, err := OpenDir(t.TempDir())
+	require.NoError(t, err)
+	now := time.Unix(1790000000, 0)
+	click := Click{At: "1789999990.000001", Channel: "C1", MessageTS: "1.1", User: "U1", ActionID: "a", Value: "1"}
+	assert.Equal(t, []Click{click}, add(t, store, []Click{click, click}, now))
+	assert.Empty(t, add(t, store, []Click{click}, now), "the same click again")
+	other := click
+	other.User = "U2"
+	assert.Equal(t, []Click{other}, add(t, store, []Click{click, other}, now), "another person's click at the same moment")
+	clicks, err := store.Clicks()
+	require.NoError(t, err)
+	assert.Len(t, clicks, 2)
+}
+
 func TestStore_KeepsTheNewestClicksPastTheLimit(t *testing.T) {
 	store, err := OpenDir(t.TempDir())
 	require.NoError(t, err)
@@ -64,7 +108,7 @@ func TestStore_KeepsTheNewestClicksPastTheLimit(t *testing.T) {
 	for i := range clicks {
 		clicks[i] = Click{At: fmt.Sprintf("%d.%06d", now.Unix()-10, i), Channel: "C1", MessageTS: "1.1", User: "U1", ActionID: "a"}
 	}
-	require.NoError(t, store.AddClicks(clicks, now))
+	add(t, store, clicks, now)
 	kept, err := store.Clicks()
 	require.NoError(t, err)
 	require.Len(t, kept, MaxClicks)
@@ -73,7 +117,7 @@ func TestStore_KeepsTheNewestClicksPastTheLimit(t *testing.T) {
 
 func TestOpen_RefusesAProfileThatIsNotOneDirectory(t *testing.T) {
 	for _, profile := range []string{"..", ".", "a/b"} {
-		_, err := Open(profile)
+		_, err := Open(profile, profile)
 		assert.Error(t, err, profile)
 	}
 	dir, err := storeDir("brand")
@@ -82,6 +126,27 @@ func TestOpen_RefusesAProfileThatIsNotOneDirectory(t *testing.T) {
 	dir, err = storeDir("")
 	require.NoError(t, err)
 	assert.Equal(t, "watches", dir)
+}
+
+func TestStore_RefusesAnotherProfilesState(t *testing.T) {
+	store, err := OpenDir(t.TempDir())
+	require.NoError(t, err)
+	require.NoError(t, store.claim(""), "no owner to check")
+	require.NoError(t, store.claim("default"), "a store without an owner takes the first")
+	require.NoError(t, store.claim("default"))
+	err = store.claim("ci")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `holds profile "default"'s watches and clicks, but profile "ci" uses it now`)
+	watches, err := store.List()
+	require.NoError(t, err)
+	assert.Empty(t, watches, "the owner file is not a watch")
+}
+
+func TestRenderClicks_KeepsWhatTheAppSetToOneCleanLine(t *testing.T) {
+	out := renderClicks([]Click{{At: "1790000000.000001", User: "U1", ActionID: "pick\x1b[2J", Value: "\x1b]0;title\x07two\nlines"}})
+	assert.NotContains(t, out, "\x1b")
+	assert.NotContains(t, out, "\x07")
+	assert.Contains(t, out, "U1 clicked pick[2J (]0;titletwo lines)")
 }
 
 func TestSyncer_KeepsClicksAndListsThemUnderAWatchedMessage(t *testing.T) {
@@ -110,4 +175,37 @@ func TestSyncer_KeepsClicksAndListsThemUnderAWatchedMessage(t *testing.T) {
 	s.Connected()
 	s.wg.Wait()
 	assert.Contains(t, activity(t, store), "U0333CCCC clicked pick_2 (2)")
+
+	// Slack sends the payload again when its acknowledgement was lost.
+	s.Interaction(blockActions(t))
+	assert.Equal(t, 1, strings.Count(activity(t, store), "clicked pick_2"))
+	clicks, err = store.Clicks()
+	require.NoError(t, err)
+	assert.Len(t, clicks, 2)
+}
+
+func TestSyncer_RecordsAClickItCouldNotKeep(t *testing.T) {
+	f := &threads{byTS: map[string][]client.Message{parentTS: parentThread()}}
+	s, store, c := newSyncer(t, f)
+	_, err := s.Add(parentRef, 1)
+	require.NoError(t, err)
+	s.Connected()
+	s.wg.Wait()
+	// A directory where the clicks file goes: saving clicks fails.
+	require.NoError(t, os.Mkdir(filepath.Join(store.dir, clicksFile), 0o700))
+	s.Interaction(blockActions(t))
+	l, err := store.Listener()
+	require.NoError(t, err)
+	assert.NotEmpty(t, l.ClicksLost)
+	assert.Equal(t, c.now(), l.ClicksLostAt)
+	assert.Contains(t, activity(t, store), "U0333CCCC clicked pick_2 (2)", "the watched message still shows it")
+
+	// A listener started later keeps the record.
+	next := NewSyncer(context.Background(), store, f, Renderers{Render: renderTexts, Cached: renderTexts}, c.now, 43, func(string, ...any) {})
+	next.Connected()
+	next.wg.Wait()
+	l, err = store.Listener()
+	require.NoError(t, err)
+	assert.Equal(t, 43, l.PID)
+	assert.NotEmpty(t, l.ClicksLost)
 }
