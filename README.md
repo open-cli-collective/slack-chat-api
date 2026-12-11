@@ -886,13 +886,26 @@ slck files download F0AHF3NUSQK --output report.pdf
 
 # Download using a Slack file URL
 slck files download "https://files.slack.com/files-pri/T.../F0AHF3NUSQK/file.csv"
+
+# Upload a picture without posting it, to show it in a Block Kit message
+slck files upload poster.png
+# ID: F0POSTER1
+slck messages send C1234567890 "Poster" --blocks '[{"type":"image","slack_file":{"id":"F0POSTER1"},"alt_text":"Poster"}]'
 ```
+
+`files upload` shares the file nowhere: it stays private to whoever uploaded it
+until a message refers to it, as an `image` block's `slack_file` does, which
+shows the picture in that message instead of as a reply of its own. Slack shows
+PNG, JPEG and GIF files that way. Use `messages send --file` to post a file as a
+message.
 
 #### Files Command Reference
 
 | Command | Flags | Description |
 |---------|-------|-------------|
 | `download <file-id-or-url>` | `--output`, `-O` | Download a Slack file |
+| `get <file-id-or-url>` | | Show a file's metadata |
+| `upload <path>` | `--title` | Upload a file without posting it, and print its ID |
 
 ### Canvas
 

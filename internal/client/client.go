@@ -1109,11 +1109,15 @@ type CompleteUploadExternalFile struct {
 	Title string `json:"title,omitempty"`
 }
 
-// CompleteUploadExternal finalizes the file upload and shares to channels/threads
+// CompleteUploadExternal finalizes the file upload and shares it to a
+// channel or thread. With no channel the file is not shared: it stays
+// private to the uploader until a message refers to it.
 func (c *Client) CompleteUploadExternal(files []CompleteUploadExternalFile, channelID, threadTS, initialComment string) error {
 	data := map[string]interface{}{
-		"files":      files,
-		"channel_id": channelID,
+		"files": files,
+	}
+	if channelID != "" {
+		data["channel_id"] = channelID
 	}
 	if threadTS != "" {
 		data["thread_ts"] = threadTS
