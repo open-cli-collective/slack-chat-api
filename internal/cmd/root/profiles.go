@@ -73,7 +73,10 @@ func explainUnknown(err error, given string) error {
 }
 
 // profileHost is the `profiles` command's view of config.yml.
-type profileHost struct{}
+// deleteBundle deletes a profile's credentials (keychain.DeleteBundle).
+type profileHost struct {
+	deleteBundle func(cfg *appconfig.Config, segment string) ([]string, error)
+}
 
 func (profileHost) List() ([]string, error) { return configuredProfiles() }
 
@@ -85,9 +88,6 @@ func (profileHost) Rename(from, to string) error {
 	return appconfig.Edit(func(cfg *appconfig.Config) error { return cfg.Profiles.Rename(from, to, appconfig.Bin) })
 }
 
-// deleteBundle deletes a profile's credentials; tests replace it.
-var deleteBundle = keychain.DeleteBundle
-
 // Remove refuses while the profile's listener runs, then deletes its
 // credentials under its credential segment, then its watch state, then its
 // config entry. A failed credential delete (a locked keychain, a denied
@@ -96,7 +96,7 @@ var deleteBundle = keychain.DeleteBundle
 // again. Only the last step holds config.yml's lock: deleting credentials
 // can wait on a keychain dialog, and other slck processes must not wait on
 // it to change config.yml.
-func (profileHost) Remove(name string) error {
+func (h profileHost) Remove(name string) error {
 	cfg, err := appconfig.LoadForRuntime()
 	if err != nil {
 		return err
@@ -108,7 +108,7 @@ func (profileHost) Remove(name string) error {
 	if err := watch.CheckRemovable(seg, time.Now()); err != nil {
 		return err
 	}
-	if _, err := deleteBundle(cfg, seg); err != nil {
+	if _, err := h.deleteBundle(cfg, seg); err != nil {
 		return err
 	}
 	if err := watch.RemoveState(seg, time.Now()); err != nil {

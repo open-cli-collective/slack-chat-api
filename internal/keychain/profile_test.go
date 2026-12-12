@@ -200,3 +200,27 @@ func TestDeleteBundle(t *testing.T) {
 		t.Fatalf("second DeleteBundle: %v, %v", removed, err)
 	}
 }
+
+// readThroughStore, auth key's asking read on macOS, reads through
+// credstore as every command does: a stored item is found and a missing
+// one is absent. (Its refusal mapping is refusalFromExit's test.)
+func TestReadThroughStore(t *testing.T) {
+	testutil.Setup(t)
+	useProfile(t, "work")
+	st, err := Open()
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SetBotToken(botTok); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	found, err := readThroughStore(st, KeyBotToken)
+	if err != nil || found.Outcome != AskedFound || found.Secret != botTok {
+		t.Fatalf("stored item: %+v, %v", found.Outcome, err)
+	}
+	absent, err := readThroughStore(st, KeyUserToken)
+	if err != nil || absent.Outcome != AskedAbsent {
+		t.Fatalf("missing item: %+v, %v", absent.Outcome, err)
+	}
+}

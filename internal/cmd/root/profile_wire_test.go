@@ -311,15 +311,12 @@ func TestProfilesRemoveKeepsEverythingWhenTheCredentialDeleteFails(t *testing.T)
 	_, err = os.Stat(watches)
 	require.NoError(t, err)
 
-	prior := deleteBundle
-	deleteBundle = func(*appconfig.Config, string) ([]string, error) {
+	host := profileHost{deleteBundle: func(*appconfig.Config, string) ([]string, error) {
 		return nil, errors.New("the keychain is locked")
-	}
-	t.Cleanup(func() { deleteBundle = prior })
-
-	_, stderr, code = run(t, "profiles", "remove", "work", "--force")
-	assert.Equal(t, 1, code)
-	assert.Contains(t, stderr, "the keychain is locked")
+	}}
+	err = host.Remove("work")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the keychain is locked")
 	_, err = os.Stat(watches)
 	assert.NoError(t, err, "the watch state was deleted before the credentials")
 	out, _, _ := run(t, "profiles", "list")

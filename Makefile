@@ -31,9 +31,13 @@ test-short:
 	go test -v -short ./...
 
 # check is what CI's go-test and go-lint jobs run, plus go.mod tidiness.
+# check also lints as Linux and Windows: CI lints on Linux, where files
+# built only for macOS are absent.
 check:
 	go mod tidy -diff
 	$(MAKE) lint
+	GOOS=linux golangci-lint run
+	GOOS=windows golangci-lint run
 	$(MAKE) test
 
 lint:

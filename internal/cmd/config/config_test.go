@@ -150,7 +150,9 @@ func TestRunClearAll_RemovesBothNewAndOldConfigPaths(t *testing.T) {
 	oldPath, err := appconfig.OldConfigPath()
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(oldPath), 0o700))
-	require.NoError(t, os.WriteFile(oldPath, []byte("credential_ref: slack-chat-api/stale\n"), 0o600))
+	// On Linux this overwrites the new file, so it records the selected
+	// profile too: `clear` opens that profile's store first.
+	require.NoError(t, os.WriteFile(oldPath, []byte("credential_ref: slack-chat-api/stale\nprofiles:\n  default: {}\n"), 0o600))
 
 	_, err = captureOutput(t, func() error { return runClear(&clearOptions{all: true}) })
 	require.NoError(t, err)

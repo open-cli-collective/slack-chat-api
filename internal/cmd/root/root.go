@@ -202,7 +202,7 @@ func init() {
 	rootCmd.AddCommand(watch.NewCmd())
 
 	// --profile and `profiles`, after the persistent flags above.
-	quietTree(profilecmd.Attach(rootCmd, appconfig.Bin, profileHost{}))
+	quietTree(profilecmd.Attach(rootCmd, appconfig.Bin, profileHost{deleteBundle: keychain.DeleteBundle}))
 }
 
 // quietTree makes cmd and its subcommands print a runtime error once, through

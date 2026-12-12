@@ -12,7 +12,7 @@ and workspace information.
 ## Quick Commands
 
 ```bash
-make check      # go.mod tidiness, lint, then tests (what CI runs)
+make check      # go.mod tidiness, lint (also as Linux and Windows), then tests (what CI runs)
 make build      # build binary to ./bin/slck
 make test       # run tests with race detection
 make test-cover # run tests with coverage output
