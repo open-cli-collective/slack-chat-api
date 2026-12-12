@@ -12,6 +12,7 @@ import (
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/apps"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmd/auth"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/canvas"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/channels"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/config"
@@ -184,6 +185,7 @@ func init() {
 
 	// Add subcommands
 	rootCmd.AddCommand(apps.NewCmd())
+	rootCmd.AddCommand(auth.NewCmd())
 	rootCmd.AddCommand(canvas.NewCmd())
 	rootCmd.AddCommand(channels.NewCmd())
 	rootCmd.AddCommand(users.NewCmd())

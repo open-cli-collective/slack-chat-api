@@ -1066,6 +1066,43 @@ The `delete-token` command accepts a `--type` flag:
 - `--type user` - Delete only the user token
 - `--type all` - Delete both tokens (default)
 
+### Keychain access for unattended jobs
+
+`slck auth key` reads the token from the keychain once, past every cache, and
+says whether macOS had to ask. It is the first command to run after an install
+or `brew upgrade`: a new build may need someone to answer the keychain's dialog
+once. It reads the bot token, or the user token with `--as-user`, of the
+configured credentials or `--profile`'s, and never prints the token.
+
+```bash
+# At the screen after an upgrade: answer the dialog with Always Allow
+slck --profile release auth key
+
+# In a scheduled job: never raise a dialog, exit 3 when one would be needed
+slck --profile release auth key --no-dialog --json
+```
+
+```json
+{"schema": "auth-key/v1", "read": true, "source": "keychain", "outcome": "read",
+ "service": "slack-chat-api", "account": "release/bot_token",
+ "dialog_needed": false, "grant": "always", "elapsed_ms": 12, "signing": {...}}
+```
+
+| Field | Values |
+|-------|--------|
+| `outcome` | `read`, `absent`, `needs_dialog`, `refused`, `no_answer`, `failed` |
+| `grant` | `always` when this build reads without a dialog; `once` when the dialog was answered Allow (the next read asks again) |
+| `dialog_needed` | whether reading needed a dialog; absent when the platform does not say |
+
+Exit codes: 0 when the token was read or none is stored, 3 when a person is
+needed (`needs_dialog`, `refused`, `no_answer`, with an `error` object), 1 when
+the keychain failed, 2 on a usage error. `--wait <SECONDS>` bounds how long the
+read waits for the dialog. `--no-dialog` turns the keychain's user interaction
+off for the read (`SecKeychainSetUserInteractionAllowed`), so macOS refuses in
+milliseconds instead of asking; on a store other than the macOS Keychain or
+Windows Credential Manager it is a usage error. The document is the family
+CLIs' `auth key` contract.
+
 ### Output Formats
 
 All commands support multiple output formats via the `--output` (or `-o`) flag:
@@ -1078,7 +1115,7 @@ slck channels list
 slck channels list --output table
 ```
 
-**Breaking change (#173):** resource `-o json` has been removed. JSON is reserved for control-plane envelopes per cli-common `docs/output-and-rendering.md` §2. The surviving JSON surface is `slck config show --json` (diagnostic; emits the credential/backend status as a JSON envelope).
+**Breaking change (#173):** resource `-o json` has been removed. JSON is reserved for control-plane envelopes per cli-common `docs/output-and-rendering.md` §2. The surviving JSON surfaces are `slck config show --json` (diagnostic; emits the credential/backend status as a JSON envelope) and `slck auth key --json` (the auth-key/v1 keychain read).
 
 ### Shell Completion
 

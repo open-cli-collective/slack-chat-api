@@ -68,22 +68,22 @@ func NewBotClient() (*Client, error) {
 // 3. If SLCK_AS_USER env var is "true" or "1", uses user token
 // 4. Default: uses bot token
 func New() (*Client, error) {
-	// If flag was explicitly set (not nil), use that
-	if useUserToken != nil {
-		if *useUserToken {
-			return NewUserClient()
-		}
-		return NewBotClient()
-	}
-
-	// Not explicitly set, check environment variable
-	envValue := os.Getenv("SLCK_AS_USER")
-	if envValue == "true" || envValue == "1" {
+	if UsesUserToken() {
 		return NewUserClient()
 	}
-
-	// Default to bot token
 	return NewBotClient()
+}
+
+// UsesUserToken reports whether New reads the user token rather than the
+// bot token, in New's priority order.
+func UsesUserToken() bool {
+	// If flag was explicitly set (not nil), use that
+	if useUserToken != nil {
+		return *useUserToken
+	}
+	// Not explicitly set, check environment variable
+	envValue := os.Getenv("SLCK_AS_USER")
+	return envValue == "true" || envValue == "1"
 }
 
 // NewWithConfig creates a new Slack client with custom configuration.
