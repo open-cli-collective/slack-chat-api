@@ -129,7 +129,7 @@ func detectRelocation(newDir string) (SharedRelocation, error) {
 		return SharedRelocation{Kind: relocBothEqual, OldPath: oldDir, NewPath: newDir}, nil
 	}
 	return SharedRelocation{Kind: relocBothDivergent, OldPath: oldDir, NewPath: newDir},
-		fmt.Errorf("%w: old %s and new %s have different settings; reconcile (or delete one) before running slck init",
+		fmt.Errorf("%w: old %s and new %s have different settings; reconcile (or delete one) before running slck --profile <name> init",
 			ErrRelocationConflict, oldYML, newYML)
 }
 
@@ -251,12 +251,17 @@ func LoadForRuntime() (*Config, error) {
 // tests both call.
 func loadForRuntimeFromNewDir(newDir string) (*Config, error) {
 	cfg, err := loadFromNewDir(newDir)
+	if cfg != nil && cfg.unadopted != "" {
+		unadoptedOnce.Do(func() { fmt.Fprintf(os.Stderr, "warning: %s.\n", cfg.unadopted) })
+	}
 	if err != nil && errors.Is(err, ErrRelocationConflict) && cfg != nil {
 		warnReloConflictOnce(err)
 		return cfg, nil
 	}
 	return cfg, err
 }
+
+var unadoptedOnce sync.Once
 
 var reloConflictOnce sync.Once
 

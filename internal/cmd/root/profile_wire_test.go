@@ -256,11 +256,20 @@ func TestProfilesLifecycle(t *testing.T) {
 	assert.Equal(t, 1, code, "declined: nothing answered yes")
 	assert.Contains(t, stderr, "cancelled, nothing changed")
 
+	_, stderr, code = run(t, "--profile", "office", "watch", "list")
+	require.Equal(t, 0, code, stderr)
+	base, err := statedir.Data{Tool: "slck"}.DataDir()
+	require.NoError(t, err)
+	_, err = os.Stat(filepath.Join(base, "profiles", "work", "watches"))
+	require.NoError(t, err, "the renamed profile's watch state is under its segment")
+
 	_, stderr, code = run(t, "profiles", "remove", "office", "--force")
 	require.Equal(t, 0, code, stderr)
+	_, err = os.Stat(filepath.Join(base, "profiles", "work"))
+	assert.True(t, os.IsNotExist(err), "profiles remove left the watch state: %v", err)
 	out, _, _ = run(t, "profiles", "list")
 	assert.Equal(t, "home\n", out)
-	removed, err := keychain.DeleteBundle("work")
+	removed, err := keychain.DeleteBundle(&appconfig.Config{}, "work")
 	require.NoError(t, err)
 	assert.Empty(t, removed, "profiles remove left the credentials")
 

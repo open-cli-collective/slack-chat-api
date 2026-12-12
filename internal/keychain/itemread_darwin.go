@@ -308,11 +308,7 @@ func (k *keychainItem) GetQuiet() (QuietRead, error) {
 	case !access.SecurityReadsSilently():
 		return QuietRead{Outcome: QuietNeedsPerson}, nil
 	}
-	read, err := k.GetAsking()
-	if err != nil {
-		return QuietRead{}, err
-	}
-	return quietFromAsked(read, func() bool { return C.slck_default_locked() != 0 }), nil
+	return readAfterPrediction(k.GetAsking, QuietReadTimeout, func() bool { return C.slck_default_locked() != 0 })
 }
 
 func (k *keychainItem) GetAsking() (AskedRead, error) { return readThroughStore(k.store, k.key) }

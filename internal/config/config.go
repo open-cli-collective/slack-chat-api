@@ -9,7 +9,11 @@
 // There is no default profile (scriptability.md §6): every command that
 // touches an account is told which profile with --profile. The top-level
 // credential_ref and workspace that selected a bundle before profiles are
-// retired: Load turns them into the profile they named and Save drops them.
+// retired: Load turns them into the profile they named, and Save writes in
+// their place a credential_ref no release before 4.0 can parse
+// (RetiredRefMarker), so a downgraded slck fails loudly instead of falling
+// back to slack-chat-api/default. A retired ref that cannot become a profile
+// is kept as it was, and Load warns about it.
 package config
 
 import (
@@ -22,6 +26,8 @@ import (
 	"github.com/open-cli-collective/cli-common/profile"
 	"github.com/open-cli-collective/cli-common/statedir"
 	"gopkg.in/yaml.v3"
+
+	"github.com/open-cli-collective/slack-chat-api/internal/filelock"
 )
 
 const (
@@ -31,6 +37,12 @@ const (
 
 	// Bin is the binary's name, for messages.
 	Bin = "slck"
+
+	// RetiredRefMarker is the credential_ref Save writes. slck 4 reads no
+	// credential_ref; a release before it fails on this value ("invalid
+	// credential_ref"), naming why, rather than acting on its default
+	// bundle, slack-chat-api/default.
+	RetiredRefMarker = "retired: slck 4 names a profile with --profile"
 
 	// retiredDefaultRef is the bundle an older config.yml without
 	// credential_ref used. Read only to carry such a config over to a
@@ -66,7 +78,27 @@ type Config struct {
 	// segment is the name unless a rename recorded another
 	// (credential_profile).
 	Profiles Profiles `yaml:"profiles,omitempty"`
+
+	// kept is a retired credential_ref (and its workspace) that could not
+	// become a profile. Save writes it back unchanged, so nothing the
+	// person set is lost; it selects nothing.
+	kept retired
+	// unadopted says why kept could not become a profile, for the warning.
+	unadopted string
 }
+
+// onDisk is config.yml as Save writes it: the retired keys first (the
+// marker, or a ref that could not become a profile), then the settings.
+type onDisk struct {
+	CredentialRef string        `yaml:"credential_ref,omitempty"`
+	Workspace     string        `yaml:"workspace,omitempty"`
+	Keyring       KeyringConfig `yaml:"keyring,omitempty"`
+	Profiles      Profiles      `yaml:"profiles,omitempty"`
+}
+
+// Unadopted is the warning for a retired credential_ref that could not
+// become a profile, or "".
+func (c *Config) Unadopted() string { return c.unadopted }
 
 // Profile is one account's non-secret settings.
 type Profile struct {
@@ -107,8 +139,8 @@ type retired struct {
 // without one, which meant slack-chat-api/default) becomes the profile it
 // named, holding the workspace, unless a profile already keeps its
 // credentials under that segment. It selects nothing: the profile is used
-// only when a command names it with --profile. The retired keys are not
-// written back by Save.
+// only when a command names it with --profile. A ref that cannot become a
+// profile is kept for Save to write back, with a warning (Unadopted).
 func parse(data []byte) (*Config, error) {
 	c := &Config{}
 	if err := yaml.Unmarshal(data, c); err != nil {
@@ -123,18 +155,25 @@ func parse(data []byte) (*Config, error) {
 }
 
 func (c *Config) adoptRetired(old retired) {
-	if old.CredentialRef == "" && old.Workspace == "" {
+	if old.CredentialRef == RetiredRefMarker || (old.CredentialRef == "" && old.Workspace == "") {
 		return
 	}
 	ref := old.CredentialRef
 	if ref == "" {
 		ref = retiredDefaultRef
 	}
+	keep := func(why string) {
+		c.kept = old
+		c.unadopted = fmt.Sprintf("config.yml's credential_ref %q is not read and selects nothing: %s. It is kept as it is; "+
+			"add the account as a profile with `%s profiles add <name>` (its credentials go under %s/<name>)", old.CredentialRef, why, Bin, Service)
+	}
 	service, seg, err := credstore.ParseRef(ref)
-	if err != nil || service != Service {
-		// A ref under another service cannot be a profile: profiles live
-		// under Service. Nothing is adopted; `slck profiles add` makes a
-		// profile for the account.
+	switch {
+	case err != nil:
+		keep("it is not a <service>/<profile> ref")
+		return
+	case service != Service:
+		keep(fmt.Sprintf("profiles keep their credentials under %s, not %s", Service, service))
 		return
 	}
 	for _, name := range c.Profiles.Names() {
@@ -145,11 +184,13 @@ func (c *Config) adoptRetired(old retired) {
 	if c.Profiles == nil {
 		c.Profiles = Profiles{}
 	}
-	if c.Profiles.Add(seg) == nil {
-		p := c.Profiles[seg]
-		p.Workspace = old.Workspace
-		c.Profiles[seg] = p
+	if err := c.Profiles.Add(seg); err != nil {
+		keep(err.Error())
+		return
 	}
+	p := c.Profiles[seg]
+	p.Workspace = old.Workspace
+	c.Profiles[seg] = p
 }
 
 // KeyringConfig is the §1.4 backend selector. Backend == "file" forces the
@@ -275,6 +316,37 @@ func loadFromNewDir(newDir string) (*Config, error) {
 	return c, relErr
 }
 
+// lockFileName serializes config.yml's writers across processes.
+const lockFileName = "config.yml.lock"
+
+// Edit loads config.yml, applies edit and saves it, holding an exclusive
+// lock on config.yml.lock in the config directory for the whole
+// read-modify-write, so two slck processes editing profiles at once (an agent
+// adding several) never lose each other's change. A failed edit saves
+// nothing. Every writer of config.yml goes through Edit.
+func Edit(edit func(*Config) error) error {
+	dir, err := dirEnsured()
+	if err != nil {
+		return fmt.Errorf("create config dir: %w", err)
+	}
+	unlock, err := filelock.Lock(filepath.Join(dir, lockFileName))
+	if err != nil {
+		return fmt.Errorf("locking config.yml: %w", err)
+	}
+	defer unlock()
+	cfg, err := LoadForRuntime()
+	if err != nil {
+		return err
+	}
+	if cfg.Profiles == nil {
+		cfg.Profiles = Profiles{}
+	}
+	if err := edit(cfg); err != nil {
+		return err
+	}
+	return cfg.Save()
+}
+
 // Save writes config.yml atomically (temp+chmod+rename) at 0600 under a 0700
 // directory. Non-secret, but there is no reason for it to be world-readable.
 // Unique temp name from os.CreateTemp so same-process concurrent saves and
@@ -285,7 +357,11 @@ func (c *Config) Save() error {
 	if err != nil {
 		return fmt.Errorf("create config dir: %w", err)
 	}
-	data, err := yaml.Marshal(c)
+	out := onDisk{CredentialRef: RetiredRefMarker, Keyring: c.Keyring, Profiles: c.Profiles}
+	if c.kept.CredentialRef != "" || c.kept.Workspace != "" {
+		out.CredentialRef, out.Workspace = c.kept.CredentialRef, c.kept.Workspace
+	}
+	data, err := yaml.Marshal(out)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}

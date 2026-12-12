@@ -159,7 +159,7 @@ func runSearchAll(query string, opts *allOptions, c *client.Client) error {
 		paging := result.Files.Paging
 		output.Printf("\nPage %d of %d (showing %d of %d files)\n",
 			paging.Page, paging.Pages, len(result.Files.Matches), paging.Total)
-		output.Println("Get: slck files get <REF>")
+		output.Println("Get: slck --profile <name> files get <REF>")
 	}
 
 	return nil

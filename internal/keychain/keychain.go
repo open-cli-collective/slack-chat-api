@@ -93,14 +93,10 @@ func open(overwrite, runMigration bool) (*Store, error) {
 }
 
 // DeleteBundle removes every credential under the keyring profile segment
-// (`slck profiles remove`). An absent bundle is success, so a remove
-// interrupted after this step finishes when run again. It returns the keys
-// removed.
-func DeleteBundle(segment string) ([]string, error) {
-	cfg, err := config.LoadForRuntime()
-	if err != nil {
-		return nil, err
-	}
+// (`slck profiles remove`), opening the keyring cfg selects (its
+// keyring.backend). An absent bundle is success, so a remove interrupted
+// after this step finishes when run again. It returns the keys removed.
+func DeleteBundle(cfg *config.Config, segment string) ([]string, error) {
 	ref, err := credstore.FormatRef(config.Service, segment)
 	if err != nil {
 		return nil, err
@@ -142,7 +138,7 @@ func openWith(cfg *config.Config, ref string, overwrite, runMigration bool) (*St
 	s := &Store{cs: cs, service: service, profile: profile, ref: ref}
 
 	if runMigration {
-		if err := migrateLegacyOverwrite(s, cfg, overwrite); err != nil {
+		if err := migrateLegacyOverwrite(s, overwrite); err != nil {
 			_ = cs.Close()
 			return nil, err
 		}

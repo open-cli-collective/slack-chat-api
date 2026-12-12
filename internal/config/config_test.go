@@ -1,14 +1,18 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/open-cli-collective/cli-common/credstore"
 	"github.com/open-cli-collective/cli-common/profile"
 	"github.com/open-cli-collective/cli-common/statedirtest"
+	"gopkg.in/yaml.v3"
 )
 
 func hermeticConfig(t *testing.T) string {
@@ -99,15 +103,128 @@ func TestLoad_RetiredCredentialRefBecomesAProfile(t *testing.T) {
 			}
 			path, _ := Path()
 			data, _ := os.ReadFile(path)
-			if strings.Contains(string(data), "credential_ref") || strings.HasPrefix(string(data), "workspace") {
-				t.Fatalf("retired keys written back:\n%s", data)
+			if !strings.HasPrefix(string(data), "credential_ref: '"+RetiredRefMarker+"'\n") || strings.Contains(string(data), "\nworkspace:") {
+				t.Fatalf("want the marker in place of the retired keys:\n%s", data)
+			}
+			again, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(again.Profiles, cfg.Profiles) || again.Unadopted() != "" {
+				t.Fatalf("reloading the saved file changed it: %v", again.ProfileNames())
 			}
 		})
 	}
 }
 
+// Save always writes the marker as credential_ref: a release before 4.0
+// cannot parse it, so a downgraded slck fails ("invalid credential_ref")
+// instead of acting on its default bundle. Its value is not a profile.
+func TestSave_WritesTheMarkerAnOlderReleaseRefuses(t *testing.T) {
+	hermeticConfig(t)
+	if err := (&Config{Profiles: Profiles{"work": {}}}).Save(); err != nil {
+		t.Fatal(err)
+	}
+	var onFile struct {
+		CredentialRef string `yaml:"credential_ref"`
+	}
+	path, _ := Path()
+	data, _ := os.ReadFile(path)
+	if err := yaml.Unmarshal(data, &onFile); err != nil {
+		t.Fatal(err)
+	}
+	if onFile.CredentialRef != RetiredRefMarker {
+		t.Fatalf("credential_ref = %q", onFile.CredentialRef)
+	}
+	if _, _, err := credstore.ParseRef(onFile.CredentialRef); err == nil {
+		t.Fatal("the marker parses as a ref; an older slck would act on it")
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.ProfileNames(); len(got) != 1 || got[0] != "work" || cfg.Unadopted() != "" {
+		t.Fatalf("profiles = %v, unadopted %q", got, cfg.Unadopted())
+	}
+}
+
+// A retired ref that cannot become a profile is kept as it was, with its
+// workspace, and named in a warning: nothing the person set is lost.
+func TestLoad_UnadoptableRetiredRefIsKept(t *testing.T) {
+	long := strings.Repeat("a", profile.MaxNameLen+1)
+	for name, ref := range map[string]string{
+		"another service": "other-service/work",
+		"not a ref":       "no-slash",
+		"invalid profile": "slack-chat-api/" + long,
+	} {
+		t.Run(name, func(t *testing.T) {
+			hermeticConfig(t)
+			writeConfig(t, "credential_ref: "+ref+"\nworkspace: T_KEEP\n")
+			cfg, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.ProfileNames(); len(got) != 0 {
+				t.Fatalf("profiles = %v, want none", got)
+			}
+			if !strings.Contains(cfg.Unadopted(), ref) || !strings.Contains(cfg.Unadopted(), "profiles add") {
+				t.Fatalf("warning = %q", cfg.Unadopted())
+			}
+			cfg.Profiles = Profiles{"home": {}}
+			if err := cfg.Save(); err != nil {
+				t.Fatal(err)
+			}
+			path, _ := Path()
+			data, _ := os.ReadFile(path)
+			if !strings.Contains(string(data), ref) || !strings.Contains(string(data), "workspace: T_KEEP") {
+				t.Fatalf("the retired ref was not kept:\n%s", data)
+			}
+		})
+	}
+}
+
+// Edit serializes writers: profiles added at once by several writers all
+// land.
+func TestEdit_ConcurrentWritersKeepEveryChange(t *testing.T) {
+	hermeticConfig(t)
+	const n = 12
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			errs <- Edit(func(c *Config) error { return c.Profiles.Add(fmt.Sprintf("p%02d", i)) })
+		}(i)
+	}
+	for i := 0; i < n; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.ProfileNames(); len(got) != n {
+		t.Fatalf("%d profiles kept of %d: %v", len(got), n, got)
+	}
+}
+
+// A failed edit saves nothing.
+func TestEdit_FailedEditSavesNothing(t *testing.T) {
+	hermeticConfig(t)
+	err := Edit(func(c *Config) error {
+		_ = c.Profiles.Add("work")
+		return errors.New("refused")
+	})
+	if err == nil {
+		t.Fatal("want the edit's error")
+	}
+	if path, _ := Path(); fileExists(path) {
+		t.Fatal("config.yml written by a failed edit")
+	}
+}
+
 // A retired ref is not adopted over a profile that already holds its
-// segment (a rename), nor when it names another keyring service.
+// segment (a rename).
 func TestLoad_RetiredCredentialRefNotAdopted(t *testing.T) {
 	hermeticConfig(t)
 	writeConfig(t, "credential_ref: slack-chat-api/default\nprofiles:\n  work:\n    credential_profile: default\n")
@@ -119,14 +236,6 @@ func TestLoad_RetiredCredentialRefNotAdopted(t *testing.T) {
 		t.Fatalf("profiles = %v, want [work]", got)
 	}
 
-	writeConfig(t, "credential_ref: other-service/work\n")
-	cfg, err = Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := cfg.ProfileNames(); len(got) != 0 {
-		t.Fatalf("profiles = %v, want none", got)
-	}
 }
 
 func TestSave_AtomicNoStaleTmp(t *testing.T) {

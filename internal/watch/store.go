@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,6 +19,7 @@ import (
 	"github.com/open-cli-collective/cli-common/statedir"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/filelock"
 	"github.com/open-cli-collective/slack-chat-api/internal/messageref"
 )
 
@@ -127,9 +129,9 @@ func Open(segment string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(base, sub)
-	if legacy := filepath.Join(base, "watches"); !exists(dir) && ownedBy(legacy, segment) {
-		dir = legacy
+	dir, err := resolveDir(base, sub, segment)
+	if err != nil {
+		return nil, err
 	}
 	s, err := OpenDir(dir)
 	if err != nil {
@@ -141,18 +143,101 @@ func Open(segment string) (*Store, error) {
 	return s, nil
 }
 
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
+// legacyDir is where an earlier slck kept its default bundle's store.
+const legacyDir = "watches"
+
+// resolveDir is the store directory of segment under base: sub, unless sub
+// does not exist yet and the legacy directory belongs to segment. A stat or
+// owner file that cannot be read is an error, not a reason to start afresh.
+func resolveDir(base, sub, segment string) (string, error) {
+	dir := filepath.Join(base, sub)
+	have, err := exists(dir)
+	if err != nil || have {
+		return dir, err
+	}
+	legacy := filepath.Join(base, legacyDir)
+	owned, err := ownedBy(legacy, segment)
+	if err != nil {
+		return "", err
+	}
+	if owned {
+		return legacy, nil
+	}
+	return dir, nil
 }
 
-// ownedBy reports whether the store in dir records profile as its owner.
-func ownedBy(dir, profile string) bool {
-	var rec ownerRecord
-	if err := readJSON(filepath.Join(dir, metaDir, ownerFile), &rec); err != nil {
-		return false
+func exists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
 	}
-	return rec.Profile == profile
+	return false, fmt.Errorf("checking the watch directory: %w", err)
+}
+
+// ownedBy reports whether the store in dir records profile as its owner. A
+// missing directory or owner file is not owned; an unreadable one is an
+// error.
+func ownedBy(dir, profile string) (bool, error) {
+	var rec ownerRecord
+	err := readJSON(filepath.Join(dir, metaDir, ownerFile), &rec)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("reading %s: %w", filepath.Join(dir, metaDir, ownerFile), err)
+	}
+	return rec.Profile == profile, nil
+}
+
+// RemoveState deletes the watches, clicks and listener record of the
+// profile whose credential segment is segment (`slck profiles remove`):
+// profiles/<segment>/ in slck's data directory, and the legacy watches/
+// when it belongs to segment. State that is already gone is success. It
+// refuses, changing nothing, while that profile's listener is connected.
+func RemoveState(segment string, now time.Time) error {
+	sub, err := storeDir(segment)
+	if err != nil {
+		return err
+	}
+	base, err := statedir.Data{Tool: "slck"}.DataDir()
+	if err != nil {
+		return err
+	}
+	var dirs []string
+	if have, err := exists(filepath.Join(base, sub)); err != nil {
+		return err
+	} else if have {
+		dirs = append(dirs, filepath.Join(base, sub))
+	}
+	legacy := filepath.Join(base, legacyDir)
+	if owned, err := ownedBy(legacy, segment); err != nil {
+		return err
+	} else if owned {
+		dirs = append(dirs, legacy)
+	}
+	for _, d := range dirs {
+		var l Listener
+		err := readJSON(filepath.Join(d, listenerFile), &l)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if l.Live(now) {
+			return fmt.Errorf("profile's watch listener is running (pid %d); stop `slck --profile <name> watch listen` first", l.PID)
+		}
+	}
+	if len(dirs) > 0 && dirs[len(dirs)-1] == legacy {
+		if err := os.RemoveAll(legacy); err != nil {
+			return fmt.Errorf("removing %s: %w", legacy, err)
+		}
+	}
+	profileDir := filepath.Join(base, filepath.Dir(sub))
+	if err := os.RemoveAll(profileDir); err != nil {
+		return fmt.Errorf("removing %s: %w", profileDir, err)
+	}
+	return nil
 }
 
 const ownerFile = "owner.json"
@@ -327,7 +412,7 @@ const storeLock = ".lock"
 // only read and write files; nothing that waits on the network runs under
 // it.
 func (s *Store) withLock(fn func() error) error {
-	unlock, err := lockFile(filepath.Join(s.dir, storeLock))
+	unlock, err := filelock.Lock(filepath.Join(s.dir, storeLock))
 	if err != nil {
 		return fmt.Errorf("locking the watch store: %w", err)
 	}

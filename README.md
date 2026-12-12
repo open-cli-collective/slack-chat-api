@@ -450,9 +450,12 @@ Each profile is an entry under `profiles:` in `config.yml` and a bundle in the
 keyring, `slack-chat-api/<name>`, holding its own `bot_token`, `user_token`,
 `app_config_token` and `app_token`. A renamed profile records the old name as
 `credential_profile`, so its keychain items keep their names and macOS asks for
-no new grant. `profiles remove` deletes the profile's credentials, then its
-entry; credentials already gone count as deleted. A profile name uses letters,
-digits, `_` and `-`.
+no new grant. `profiles remove` deletes the profile's watch state (refused
+while its `watch listen` is connected), then its credentials, then its entry;
+anything already gone counts as deleted, so a remove that stopped part way
+finishes when run again. Commands that change `config.yml` (`profiles`,
+`init`) hold a lock on `config.yml.lock` beside it, so several run at once lose
+nothing. A profile name uses letters, digits, `_` and `-`.
 
 `--profile` accepts only profiles in `config.yml`; slck never reads the keyring
 to find them. A profile whose credentials are already in the keyring but which
@@ -463,8 +466,14 @@ unknown profile names that command.
 
 An older `config.yml` with a top-level `credential_ref` (and `workspace`) is
 read as the profile that ref named, `default` unless it said otherwise. It is
-used only when passed (`--profile default`). The top-level keys are dropped the
-next time slck writes `config.yml`.
+used only when passed (`--profile default`). The next time slck writes
+`config.yml` it replaces them with `credential_ref: 'retired: slck 4 names a
+profile with --profile'`, which slck 4 ignores and a release before 4.0 cannot
+parse: a downgraded slck stops with "invalid credential_ref" instead of acting
+on its default bundle. To go back to 3.x, set `credential_ref` to the bundle
+you want (`slack-chat-api/<name>`). A `credential_ref` that cannot become a
+profile (another keyring service, or a name that is not a valid profile name)
+is kept as it is, selects nothing, and slck warns about it on stderr.
 
 `slck watch` keeps each profile's followed messages, clicks and listener
 apart, under `profiles/<name>/watches` in slck's data directory, so one
@@ -1045,7 +1054,7 @@ slck --profile brand watch listen
 Setup, once per app (the app the user token belongs to):
 
 1. In the app's manifest set `settings.socket_mode_enabled: true` and `settings.event_subscriptions.user_events` to `message.channels`, `message.groups`, `message.im`, `message.mpim`, `reaction_added` and `reaction_removed`, and add the user scopes `channels:history`, `groups:history`, `im:history`, `mpim:history` and `reactions:read`. Apply it with `slck --profile work apps update` and reinstall the app.
-2. Generate an app-level token with the `connections:write` scope on the app's Basic Information page and store it: `<command that prints the token> | slck set-credential --key app_token --stdin`.
+2. Generate an app-level token with the `connections:write` scope on the app's Basic Information page and store it: `<command that prints the token> | slck --profile work set-credential --key app_token --stdin`.
 
 Slack then sends the listener every message and reaction in the conversations the user is in; it keeps the ones on watched threads and drops the rest.
 

@@ -47,8 +47,8 @@ By default, messages are sent using Slack Block Kit formatting for a more
 refined appearance. Use --simple to send plain text messages instead.
 
 Use "-" as the text argument to read message text from stdin:
-  echo "Hello" | slck messages send C1234567890 -
-  cat message.txt | slck messages send C1234567890 -
+  echo "Hello" | slck --profile work messages send C1234567890 -
+  cat message.txt | slck --profile work messages send C1234567890 -
 
 BLOCK KIT OPTIONS
 
@@ -66,7 +66,7 @@ Text is optional when providing blocks via any of these methods:
 Examples:
   slck --profile work messages send C1234567890 --blocks '[{"type":"section",...}]'
   slck --profile work messages send C1234567890 --blocks-file ./report.json
-  generate-report | slck messages send C1234567890 --blocks-stdin
+  generate-report | slck --profile work messages send C1234567890 --blocks-stdin
 
 FILE UPLOADS
 

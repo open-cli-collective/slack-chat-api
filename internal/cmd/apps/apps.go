@@ -78,7 +78,7 @@ These commands authenticate with an app configuration token, not the bot or
 user token. Generate one at https://api.slack.com/apps under "Your App
 Configuration Tokens" and store the pair:
 
-  <command that prints the pair as JSON> | slck set-credential --key app_config_token --stdin
+  <command that prints the pair as JSON> | slck --profile work set-credential --key app_config_token --stdin
 
 The JSON is {"token": "xoxe.xoxp-...", "refresh_token": "xoxe-...", "exp": <unix seconds>}.
 slck rotates the pair with tooling.tokens.rotate when the access token is

@@ -129,4 +129,19 @@ func TestExitCode(t *testing.T) {
 	stderr.Reset()
 	assert.Equal(t, 2, exitCode(&profile.UsageError{Msg: "needs --profile"}, &stderr))
 	assert.Equal(t, "needs --profile\n", stderr.String())
+
+	// A wrapped subprocess exit status is not slck's: it exits 1.
+	stderr.Reset()
+	assert.Equal(t, 1, exitCode(fmt.Errorf("read bot_token: %w", subprocessExit{code: 51}), &stderr))
+
+	// A declined profiles remove exits 1.
+	stderr.Reset()
+	assert.Equal(t, 1, exitCode(&profile.CancelledError{What: "removing profile"}, &stderr))
 }
+
+// subprocessExit stands for an *exec.ExitError: it has ExitCode but is not
+// slck's own coded error.
+type subprocessExit struct{ code int }
+
+func (e subprocessExit) Error() string { return fmt.Sprintf("exit status %d", e.code) }
+func (e subprocessExit) ExitCode() int { return e.code }

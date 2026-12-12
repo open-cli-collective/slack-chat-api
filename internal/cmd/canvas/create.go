@@ -30,7 +30,7 @@ func newCreateCmd() *cobra.Command {
 Provide content via --text, --file, or stdin:
   slck --profile work canvas create --title "Report" --text "# Heading"
   slck --profile work canvas create --title "Report" --file report.md
-  echo "# Report" | slck canvas create --title "Report" --file -
+  echo "# Report" | slck --profile work canvas create --title "Report" --file -
 
 Create a channel canvas (pinned to channel tab):
   slck --profile work canvas create --channel C1234567890 --file runbook.md`,

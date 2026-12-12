@@ -47,7 +47,7 @@ type candidate struct {
 // `--overwrite` path, reached via keychain.OpenForMigrationOverwrite) forces
 // a legacy value over an existing keyring entry; it cannot resolve a
 // legacy-vs-legacy disagreement — the user must still pick.
-func migrateLegacyOverwrite(s *Store, cfg *config.Config, overwrite bool) error {
+func migrateLegacyOverwrite(s *Store, overwrite bool) error {
 	cands := discover(s.service)
 	if len(cands) == 0 {
 		return nil // nothing legacy on disk/keychain — the steady state
@@ -92,7 +92,7 @@ func migrateLegacyOverwrite(s *Store, cfg *config.Config, overwrite bool) error 
 			return fmt.Errorf("migration wrote the keyring but could not remove a legacy original (%s): %w", s.ref, err)
 		}
 	}
-	if err := cfg.Save(); err != nil {
+	if err := config.Edit(func(*config.Config) error { return nil }); err != nil {
 		return fmt.Errorf("migration succeeded but writing config.yml failed: %w", err)
 	}
 	return nil

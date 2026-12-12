@@ -44,7 +44,7 @@ an interactive prompt — never from a flag value (which would leak via shell
 history / process listings, §1.5/§1.12). Examples:
 
   slck --profile work init --bot-token-from-env SLACK_BOT_TOKEN --user-token-from-env SLACK_USER_TOKEN
-  op read 'op://Vault/Slack/bot' | slck init --bot-token-stdin
+  op read 'op://Vault/Slack/bot' | slck --profile work init --bot-token-stdin
   slck --profile work init                       # interactive`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runInit(opts)
@@ -168,23 +168,20 @@ func runInit(opts *initOptions) error {
 		output.Println("User token saved.")
 	}
 
-	// Persist the profile's non-secret workspace (§1.2/§2.4). Use
-	// LoadForRuntime even here so the dual-return-on-conflict contract is
-	// never exposed to a `if err != nil` callsite: by this point the init
-	// relocation gate above has reconciled or aborted, so soft-degrade is
-	// moot — but routing through LoadForRuntime keeps the read pattern
-	// uniform and the contract harder to misuse.
+	// Persist the profile's non-secret workspace (§1.2/§2.4) under
+	// config.yml's lock (appconfig.Edit, which loads through LoadForRuntime:
+	// by this point the init relocation gate above has reconciled or
+	// aborted, so soft-degrade is moot).
 	if workspace != "" {
-		cfg, err := appconfig.LoadForRuntime()
+		err := appconfig.Edit(func(cfg *appconfig.Config) error {
+			if p, ok := cfg.Profiles[st.Name()]; ok {
+				p.Workspace = workspace
+				cfg.Profiles[st.Name()] = p
+			}
+			return nil
+		})
 		if err != nil {
 			return err
-		}
-		if p, ok := cfg.Profiles[st.Name()]; ok {
-			p.Workspace = workspace
-			cfg.Profiles[st.Name()] = p
-			if err := cfg.Save(); err != nil {
-				return err
-			}
 		}
 	}
 	profileFlag := " --profile " + st.Name()

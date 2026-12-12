@@ -26,7 +26,7 @@ func newEditCmd() *cobra.Command {
 
   slck --profile work canvas edit F12345 --text "# Updated content"
   slck --profile work canvas edit F12345 --file updated.md
-  echo "# New content" | slck canvas edit F12345 --file -`,
+  echo "# New content" | slck --profile work canvas edit F12345 --file -`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runEdit(args[0], opts, nil)

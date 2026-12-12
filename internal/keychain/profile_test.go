@@ -199,11 +199,11 @@ func TestDeleteBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = st.Close()
-	removed, err := DeleteBundle("work")
+	removed, err := DeleteBundle(&appconfig.Config{}, "work")
 	if err != nil || len(removed) != 1 {
 		t.Fatalf("DeleteBundle: %v, %v", removed, err)
 	}
-	removed, err = DeleteBundle("work")
+	removed, err = DeleteBundle(&appconfig.Config{}, "work")
 	if err != nil || len(removed) != 0 {
 		t.Fatalf("second DeleteBundle: %v, %v", removed, err)
 	}

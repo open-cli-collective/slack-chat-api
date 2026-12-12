@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/open-cli-collective/cli-common/credstore"
 )
@@ -173,6 +174,39 @@ func refusalFromExit(code int) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// QuietReadTimeout bounds the read that follows a prediction of no dialog.
+// The prediction models the access control macOS checks; if it is wrong,
+// /usr/bin/security raises a dialog and waits, and the quiet read gives up
+// after this long rather than waiting on it.
+const QuietReadTimeout = 10 * time.Second
+
+// readAfterPrediction is the quiet read once the access control said no
+// dialog is needed: read reads the secret, as every slck read does. A
+// refusal, or no answer within timeout (a dialog the prediction missed), is
+// QuietNeedsPerson, so `auth key --no-dialog` exits 3 rather than failing
+// or waiting. Any other failure is returned. locked says whether the default
+// keychain is locked, asked only for an absent item.
+func readAfterPrediction(read func() (AskedRead, error), timeout time.Duration, locked func() bool) (QuietRead, error) {
+	type answer struct {
+		read AskedRead
+		err  error
+	}
+	ch := make(chan answer, 1)
+	go func() {
+		r, err := read()
+		ch <- answer{r, err}
+	}()
+	select {
+	case got := <-ch:
+		if got.err != nil {
+			return QuietRead{}, got.err
+		}
+		return quietFromAsked(got.read, locked), nil
+	case <-time.After(timeout):
+		return QuietRead{Outcome: QuietNeedsPerson}, nil
+	}
 }
 
 // itemAccess is what a macOS Keychain item's access control says, read

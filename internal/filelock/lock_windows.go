@@ -1,6 +1,6 @@
 //go:build windows
 
-package watch
+package filelock
 
 import (
 	"os"
@@ -8,10 +8,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// lockFile takes an exclusive lock on path, waiting for it. Windows
+// Lock takes an exclusive lock on path, waiting for it. Windows
 // releases it when the holder exits, so a crashed process never leaves the
-// store locked.
-func lockFile(path string) (unlock func(), err error) {
+// file locked.
+func Lock(path string) (unlock func(), err error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err

@@ -12,6 +12,7 @@ and workspace information.
 ## Quick Commands
 
 ```bash
+make check      # go.mod tidiness, lint, then tests (what CI runs)
 make build      # build binary to ./bin/slck
 make test       # run tests with race detection
 make test-cover # run tests with coverage output
@@ -30,6 +31,8 @@ slack-chat-api/
 │   ├── cmd/        # Cobra command implementations
 │   ├── client/     # Slack API client wrapper
 │   ├── codesign/   # the running binary's code signature (macOS)
+│   ├── config/     # config.yml: profiles, the retired-key handover, Edit's lock
+│   ├── filelock/   # exclusive file lock across processes (flock, LockFileEx)
 │   ├── keychain/   # cli-common credstore adapter, and the quiet item reader
 │   ├── output/     # text/table rendering helpers
 │   ├── render/     # message lines shared by messages and watch
@@ -109,7 +112,17 @@ set-credential`, using stdin or `--from-env` style inputs.
 - `config.yml`'s top-level `credential_ref` and `workspace` are retired. Load
   turns them into the profile the ref named (`default` when only `workspace`
   was set), with its workspace, unless a profile already keeps its credentials
-  under that segment; Save drops them. They select nothing.
+  under that segment. They select nothing. Save writes `credential_ref` as
+  `config.RetiredRefMarker`, which a release before 4.0 cannot parse, so a
+  downgrade fails loudly instead of using `slack-chat-api/default`. A ref that
+  cannot become a profile is written back unchanged and warned about once
+  (`Config.Unadopted`).
+- Every writer of `config.yml` goes through `config.Edit`, which holds
+  `config.yml.lock` (`internal/filelock`) across load, edit and save.
+- `profiles remove` deletes the profile's watch state (`watch.RemoveState`,
+  refused while its listener is connected), then its credentials
+  (`keychain.DeleteBundle(cfg, segment)`, with the config already loaded),
+  then its entry. Each step treats what is gone as done.
 - `--profile` accepts only configured profiles. A profile that exists only as
   keyring items is registered with `slck profiles add <name>` (its items are
   used as they are); the unknown-profile error says so. slck never lists the
@@ -224,7 +237,10 @@ reading the secret: the item's keychain must be unlocked, an ACL entry allowing
 decryption must trust `/usr/bin/security` (or every application) without
 requiring the keychain password, and the partition list, when present, must
 hold `apple-tool:`. Anything unknown counts as needing a dialog
-(`itemAccess.SecurityReadsSilently`). Only then does it read through credstore.
+(`itemAccess.SecurityReadsSilently`). Only then does it read through credstore;
+a read that is refused, or that does not answer within `QuietReadTimeout`
+(10 s, a dialog the check missed), is reported as needing a dialog (exit 3).
+That `security` process is left to credstore's own timeout.
 After a dialog was answered the same check tells Always Allow (which adds
 `/usr/bin/security` to the ACL) from Allow. A process-wide mutex keeps two
 inspections from turning the interaction switch back on under each other. Any

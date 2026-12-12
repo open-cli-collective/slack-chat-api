@@ -1,7 +1,9 @@
 package keychain
 
 import (
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
 )
@@ -130,5 +132,34 @@ func TestSecurityReadsSilently(t *testing.T) {
 		if got := a.SecurityReadsSilently(); got != c.want {
 			t.Errorf("%s: %v want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// After a prediction of no dialog, a read that is refused or does not answer
+// in time is a dialog the prediction missed (exit 3), not a failure; another
+// failure is returned.
+func TestReadAfterPrediction(t *testing.T) {
+	unlocked := func() bool { return false }
+	found := func() (AskedRead, error) { return AskedRead{Outcome: AskedFound, Secret: botTok}, nil }
+	if q, err := readAfterPrediction(found, time.Second, unlocked); err != nil || q.Outcome != QuietFound || q.Secret != botTok {
+		t.Fatalf("found: %+v, %v", q, err)
+	}
+	refused := func() (AskedRead, error) { return AskedRead{Outcome: AskedRefused, Status: -25308}, nil }
+	if q, err := readAfterPrediction(refused, time.Second, unlocked); err != nil || q.Outcome != QuietNeedsPerson {
+		t.Fatalf("refused: %+v, %v", q, err)
+	}
+	release := make(chan struct{})
+	defer close(release)
+	hangs := func() (AskedRead, error) { <-release; return AskedRead{}, nil }
+	start := time.Now()
+	if q, err := readAfterPrediction(hangs, 20*time.Millisecond, unlocked); err != nil || q.Outcome != QuietNeedsPerson {
+		t.Fatalf("no answer: %+v, %v", q, err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("the quiet read waited on the dialog")
+	}
+	broken := func() (AskedRead, error) { return AskedRead{}, errors.New("unrecognized output") }
+	if _, err := readAfterPrediction(broken, time.Second, unlocked); err == nil {
+		t.Fatal("a failure that is not a refusal was swallowed")
 	}
 }

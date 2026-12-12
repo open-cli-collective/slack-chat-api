@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-cli-collective/cli-common/credstore"
+	"github.com/open-cli-collective/cli-common/profile"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
@@ -158,5 +159,8 @@ func TestSetCredential_RefusesTheRetiredRef(t *testing.T) {
 		return run(&options{key: keychain.KeyBotToken, ref: "slack-chat-api/other", stdin: true, in: strings.NewReader("xoxb-x\n")})
 	})
 	require.ErrorContains(t, err, "--ref is retired")
+	var usage *profile.UsageError
+	require.ErrorAs(t, err, &usage)
+	require.Equal(t, 2, usage.ExitCode())
 	require.ErrorContains(t, err, "--profile <name>")
 }

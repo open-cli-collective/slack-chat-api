@@ -161,11 +161,13 @@ func exitCode(err error, stderr io.Writer) int {
 		}
 		return coded.ExitCode()
 	}
-	// A profile usage error (missing or unknown --profile) exits 2.
-	var exit interface{ ExitCode() int }
-	if errors.As(err, &exit) {
+	// A profile usage error (missing or unknown --profile, a retired
+	// selector) exits 2. Only that type: other errors may wrap a
+	// subprocess's exit status (/usr/bin/security's), which is not slck's.
+	var usage *profile.UsageError
+	if errors.As(err, &usage) {
 		_, _ = fmt.Fprintln(stderr, err)
-		return exit.ExitCode()
+		return usage.ExitCode()
 	}
 	_, _ = fmt.Fprintln(stderr, err)
 	return 1

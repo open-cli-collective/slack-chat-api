@@ -12,6 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/open-cli-collective/cli-common/profile"
+
 	"github.com/open-cli-collective/slack-chat-api/internal/apptoken"
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
@@ -63,7 +65,10 @@ The value is stored in the bundle of the profile --profile names
 
 func run(opts *options) error {
 	if opts.ref != "" {
-		return fmt.Errorf("--ref is retired: credentials belong to a profile; pass --profile <name> (`slck profiles add <name>` makes one)")
+		return &profile.UsageError{
+			Msg:    "--ref is retired: credentials belong to a profile",
+			Remedy: "pass --profile <name> (`slck profiles add <name>` makes one)",
+		}
 	}
 	if opts.key == "" {
 		return fmt.Errorf("--key is required (bot_token, user_token, app_config_token or app_token)")

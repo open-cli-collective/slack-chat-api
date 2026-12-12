@@ -47,7 +47,7 @@ Setup, once per Slack app (the app slck's user token belongs to):
      scopes.
   2. Generate an app-level token with the connections:write scope (the
      app's Basic Information page) and store it:
-       <command that prints the token> | slck set-credential --key app_token --stdin
+       <command that prints the token> | slck --profile work set-credential --key app_token --stdin
   3. Keep 'slck --profile <name> watch listen' running, for example as a launchd agent or a
      systemd user service.
 

@@ -279,3 +279,57 @@ func TestSyncer_RecordsAClickItCouldNotKeep(t *testing.T) {
 	assert.Equal(t, 43, l.PID)
 	assert.NotEmpty(t, l.ClicksLost)
 }
+
+// RemoveState deletes a profile's store (and the legacy store it owns),
+// leaves other profiles' alone, is idempotent, and refuses while the
+// profile's listener is connected.
+func TestRemoveState(t *testing.T) {
+	statedirtest.Hermetic(t)
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
+	require.NoError(t, err)
+	now := time.Unix(1790000000, 0)
+
+	work, err := Open("work")
+	require.NoError(t, err)
+	_, err = Open("home")
+	require.NoError(t, err)
+	require.NoError(t, writeJSON(filepath.Join(work.dir, listenerFile), Listener{PID: 42, LastOK: now}))
+
+	err = RemoveState("work", now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "pid 42")
+	_, err = os.Stat(work.dir)
+	require.NoError(t, err, "a refused remove deleted the store")
+
+	require.NoError(t, RemoveState("work", now.Add(LiveWithin+time.Second)))
+	_, err = os.Stat(filepath.Join(base, "profiles", "work"))
+	assert.True(t, os.IsNotExist(err), "store kept: %v", err)
+	_, err = os.Stat(filepath.Join(base, "profiles", "home", "watches"))
+	assert.NoError(t, err, "another profile's store was removed")
+	require.NoError(t, RemoveState("work", now), "removing again")
+
+	legacy, err := OpenDir(filepath.Join(base, legacyDir))
+	require.NoError(t, err)
+	require.NoError(t, legacy.claim("default"))
+	require.NoError(t, RemoveState("home", now))
+	_, err = os.Stat(legacy.dir)
+	assert.NoError(t, err, "the legacy store of another profile was removed")
+	require.NoError(t, RemoveState("default", now))
+	_, err = os.Stat(legacy.dir)
+	assert.True(t, os.IsNotExist(err), "the profile's legacy store was kept: %v", err)
+}
+
+// An unreadable legacy owner file is an error, not a fresh start that would
+// abandon the old store.
+func TestOpen_UnreadableLegacyOwnerIsAnError(t *testing.T) {
+	statedirtest.Hermetic(t)
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(base, legacyDir, metaDir), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(base, legacyDir, metaDir, ownerFile), []byte("{not json"), 0o600))
+	_, err = Open("default")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), ownerFile)
+	_, err = os.Stat(filepath.Join(base, "profiles", "default"))
+	assert.True(t, os.IsNotExist(err), "a fresh store was made: %v", err)
+}

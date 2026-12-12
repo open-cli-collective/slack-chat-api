@@ -126,7 +126,7 @@ func runSearchFiles(query string, opts *filesOptions, c *client.Client) error {
 	output.Printf("\nPage %d of %d (showing %d of %d results)\n",
 		paging.Page, paging.Pages, len(result.Files.Matches), paging.Total)
 	if len(rows) > 0 {
-		output.Println("Get: slck files get <REF>")
+		output.Println("Get: slck --profile <name> files get <REF>")
 	}
 
 	return nil

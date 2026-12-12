@@ -64,8 +64,8 @@ make build
 # Copy the "Bot User OAuth Token" (xoxb-) and "User OAuth Token" (xoxp-)
 ./bin/slck --profile work init
 # Or non-interactively, per secret, from a pipe:
-#   printf '%s' "$XOXB" | ./bin/slck set-credential --key bot_token  --stdin
-#   printf '%s' "$XOXP" | ./bin/slck set-credential --key user_token --stdin
+#   printf '%s' "$XOXB" | ./bin/slck --profile work set-credential --key bot_token  --stdin
+#   printf '%s' "$XOXP" | ./bin/slck --profile work set-credential --key user_token --stdin
 
 # Verify bot token works
 ./bin/slck --profile work workspace info
@@ -185,7 +185,7 @@ These tests create messages, then clean them up at the end.
 
 | Step | Command | Expected |
 |------|---------|----------|
-| 1 | `echo -e "Line 1\nLine 2\nLine 3" \| slck messages send $TEST_CHANNEL_ID -` | Multiline message appears in Slack |
+| 1 | `echo -e "Line 1\nLine 2\nLine 3" \| slck --profile work messages send $TEST_CHANNEL_ID -` | Multiline message appears in Slack |
 
 ### 3.3 Reactions
 
@@ -262,7 +262,7 @@ Search requires a **user token** (`xoxp-*`), not a bot token. These tests verify
    # Get your user token from Slack app settings:
    # OAuth & Permissions → User OAuth Token (starts with xoxp-)
    printf '%s' "$XOXP" | slck --profile work set-credential --key user_token --stdin
-   # (or run `slck init` for the guided flow)
+   # (or run `slck --profile work init` for the guided flow)
    ```
 
 2. Verify both tokens are configured:
@@ -340,7 +340,7 @@ First, create a message with a unique identifier that we can search for:
 |------|---------|----------|
 | 1 | `slck --profile work config delete-token --type user --force` | Delete stored user token |
 | 2 | `slck --profile work search messages "test"` | Error mentioning user token requirement |
-| 3 | `printf '%s' "$XOXP" \| slck set-credential --key user_token --stdin` | Re-configure user token |
+| 3 | `printf '%s' "$XOXP" \| slck --profile work set-credential --key user_token --stdin` | Re-configure user token |
 
 ### 3B.9 User Search Tests
 
@@ -513,8 +513,8 @@ Using a public channel the user token's account is not in:
 
 | Step | Command | Expected |
 |------|---------|----------|
-| 1 | `printf '%s' xoxb-test-fake-token \| slck set-credential --key bot_token --stdin` | "Stored bot_token" |
-| 2 | `printf '%s' xoxp-test-fake-token \| slck set-credential --key user_token --stdin` | "Stored user_token" |
+| 1 | `printf '%s' xoxb-test-fake-token \| slck --profile work set-credential --key bot_token --stdin` | "Stored bot_token" |
+| 2 | `printf '%s' xoxp-test-fake-token \| slck --profile work set-credential --key user_token --stdin` | "Stored user_token" |
 | 3 | `slck config set-token xoxb-x` | Error: removed; points to `slck --profile work set-credential` (nonzero exit) |
 
 ### 6.4 Selective Token Deletion
@@ -533,7 +533,7 @@ Using a public channel the user token's account is not in:
 | Step | Command | Expected |
 |------|---------|----------|
 | 1 | `slck --profile work init` | Prompts for bot (and optional user) token, stores them |
-| 2 | `printf '%s' "$XOXP" \| slck set-credential --key user_token --stdin` | Stores user token |
+| 2 | `printf '%s' "$XOXP" \| slck --profile work set-credential --key user_token --stdin` | Stores user token |
 | 3 | `slck --profile work config show` | Both tokens present (values never shown) |
 | 4 | `slck --profile work config test` | Both tokens valid |
 
@@ -564,7 +564,7 @@ These can be run at any time to verify error handling.
 
 | Step | Command | Expected |
 |------|---------|----------|
-| 1 | `printf '%s' invalid \| slck set-credential --key bot_token --stdin` then `slck --profile work workspace info` | Error: `invalid_auth` (env vars are not read at runtime) |
+| 1 | `printf '%s' invalid \| slck --profile work set-credential --key bot_token --stdin` then `slck --profile work workspace info` | Error: `invalid_auth` (env vars are not read at runtime) |
 | 2 | (Use token without `channels:manage`) `slck --profile work channels create test` | Error describing missing scope |
 
 ### 7.3 Edge Cases
@@ -650,7 +650,7 @@ These tests create, edit, and delete canvases. Cleanup is included.
 
 | Step | Command | Expected | Capture |
 |------|---------|----------|---------|
-| 1 | `echo "# From stdin" \| slck canvas create --title "Stdin Canvas" --file -` | "Created canvas: F..." | **Save CANVAS_ID₂** |
+| 1 | `echo "# From stdin" \| slck --profile work canvas create --title "Stdin Canvas" --file -` | "Created canvas: F..." | **Save CANVAS_ID₂** |
 
 ### 10.3 Create Channel Canvas
 
@@ -694,7 +694,7 @@ Needs an app configuration token pair for the test workspace, generated at api.s
 
 | Step | Command | Expected |
 |------|---------|----------|
-| 1 | `printf '{"token":"%s","refresh_token":"%s","exp":%s}' "$ACCESS" "$REFRESH" "$EXP" \| slck set-credential --key app_config_token --stdin` | "Stored app_config_token in ..." with no token in the output |
+| 1 | `printf '{"token":"%s","refresh_token":"%s","exp":%s}' "$ACCESS" "$REFRESH" "$EXP" \| slck --profile work set-credential --key app_config_token --stdin` | "Stored app_config_token in ..." with no token in the output |
 | 2 | `slck --profile work config show` | `app_config_token: present, access token expires ...` |
 
 ### 11.2 Read-Only

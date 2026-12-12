@@ -3,6 +3,7 @@ package root
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/cmdutil"
 	appconfig "github.com/open-cli-collective/slack-chat-api/internal/config"
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
+	"github.com/open-cli-collective/slack-chat-api/internal/watch"
 )
 
 // retiredEnv are environment variables that would have picked a profile.
@@ -76,37 +78,28 @@ type profileHost struct{}
 func (profileHost) List() ([]string, error) { return configuredProfiles() }
 
 func (profileHost) Add(name string) error {
-	return editProfiles(func(cfg *appconfig.Config) error { return cfg.Profiles.Add(name) })
+	return appconfig.Edit(func(cfg *appconfig.Config) error { return cfg.Profiles.Add(name) })
 }
 
 func (profileHost) Rename(from, to string) error {
-	return editProfiles(func(cfg *appconfig.Config) error { return cfg.Profiles.Rename(from, to, appconfig.Bin) })
+	return appconfig.Edit(func(cfg *appconfig.Config) error { return cfg.Profiles.Rename(from, to, appconfig.Bin) })
 }
 
-// Remove deletes the profile's credentials under its credential segment,
-// then its config entry, so a failure leaves it listed and a second run
-// finishes (absent credentials count as deleted).
+// Remove deletes the profile's per-machine state (its watches, clicks and
+// listener record; refused while its listener runs), then its credentials
+// under its credential segment, then its config entry. Each step treats
+// what is already gone as done, so a remove that failed part way finishes
+// when run again.
 func (profileHost) Remove(name string) error {
-	return editProfiles(func(cfg *appconfig.Config) error {
+	return appconfig.Edit(func(cfg *appconfig.Config) error {
 		seg, err := cfg.Profiles.Remove(name, appconfig.Bin)
 		if err != nil {
 			return err
 		}
-		_, err = keychain.DeleteBundle(seg)
+		if err := watch.RemoveState(seg, time.Now()); err != nil {
+			return err
+		}
+		_, err = keychain.DeleteBundle(cfg, seg)
 		return err
 	})
-}
-
-func editProfiles(edit func(*appconfig.Config) error) error {
-	cfg, err := appconfig.LoadForRuntime()
-	if err != nil {
-		return err
-	}
-	if cfg.Profiles == nil {
-		cfg.Profiles = appconfig.Profiles{}
-	}
-	if err := edit(cfg); err != nil {
-		return err
-	}
-	return cfg.Save()
 }

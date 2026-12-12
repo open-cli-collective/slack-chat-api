@@ -1086,7 +1086,7 @@ func TestRunSearchFiles_RefColumnAndFooter(t *testing.T) {
 	if !strings.Contains(out, " | report.pdf · Quarterly report") {
 		t.Errorf("fileLabel not joined with separator; got:\n%s", out)
 	}
-	if !strings.Contains(out, "Get: slck files get <REF>") {
+	if !strings.Contains(out, "Get: slck --profile <name> files get <REF>") {
 		t.Errorf("missing footer hint; got:\n%s", out)
 	}
 }
@@ -1146,7 +1146,7 @@ func TestRunSearchAll_BothFootersInTheirSections(t *testing.T) {
 	})
 	idxRead := strings.Index(out, "Read: slck --as-user messages read <REF>")
 	idxFiles := strings.Index(out, "=== Files")
-	idxGet := strings.Index(out, "Get: slck files get <REF>")
+	idxGet := strings.Index(out, "Get: slck --profile <name> files get <REF>")
 	if idxRead < 0 || idxFiles < 0 || idxGet < 0 {
 		t.Fatalf("missing one of expected sections; got:\n%s", out)
 	}
