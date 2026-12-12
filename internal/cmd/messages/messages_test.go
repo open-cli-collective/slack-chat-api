@@ -1944,7 +1944,7 @@ func TestRunThread_TextIncludesFileHints(t *testing.T) {
 						"text": "Here are the check files",
 						"files": []map[string]interface{}{
 							{
-								"id":       "F0AT13FGVAT",
+								"id":       "F0123FILE01",
 								"name":     "data.csv",
 								"filetype": "csv",
 								"size":     411,
@@ -1970,7 +1970,7 @@ func TestRunThread_TextIncludesFileHints(t *testing.T) {
 	assert.Contains(t, out, "data.csv")
 	assert.Contains(t, out, "csv")
 	assert.Contains(t, out, "411 B")
-	assert.Contains(t, out, "slck --profile <name> files download F0AT13FGVAT")
+	assert.Contains(t, out, "slck --profile <name> files download F0123FILE01")
 }
 
 func TestRunThread_RendersRichTextBlocks(t *testing.T) {
@@ -2588,8 +2588,8 @@ func TestRunHistory_TextIncludesFileHints(t *testing.T) {
 						"text": longText,
 						"files": []map[string]interface{}{
 							{
-								"id":       "F0ATD4WJ70D",
-								"name":     "IW Trailer.pdf",
+								"id":       "F0123FILE02",
+								"name":     "Quarterly Plan.pdf",
 								"filetype": "pdf",
 								"size":     60646,
 							},
@@ -2614,8 +2614,8 @@ func TestRunHistory_TextIncludesFileHints(t *testing.T) {
 	// has been truncated to 80 chars. A truncation bug that clipped the
 	// hint after a certain point would not be caught by Contains checks
 	// of the individual fragments alone.
-	assert.Contains(t, out, "\t[file] IW Trailer.pdf (pdf, 59.2 KB) — slck --profile <name> files download F0ATD4WJ70D\n")
-	assert.NotContains(t, out, "...F0ATD4WJ70D")
+	assert.Contains(t, out, "\t[file] Quarterly Plan.pdf (pdf, 59.2 KB) — slck --profile <name> files download F0123FILE02\n")
+	assert.NotContains(t, out, "...F0123FILE02")
 }
 
 func TestRunRead_Success(t *testing.T) {
