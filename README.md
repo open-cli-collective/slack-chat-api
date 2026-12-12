@@ -1096,7 +1096,7 @@ slck --profile release auth key --no-dialog --json
 
 Exit codes: 0 when the token was read or none is stored, 3 when a person is
 needed (`needs_dialog`, `refused`, `no_answer`, with an `error` object), 1 when
-the keychain failed, 2 on a usage error. `--wait <SECONDS>` bounds how long the
+the keychain failed or the configuration could not be read, 2 on a usage error. `--wait <SECONDS>` bounds how long the
 read waits for the dialog. `--no-dialog` turns the keychain's user interaction
 off for the read (`SecKeychainSetUserInteractionAllowed`), so macOS refuses in
 milliseconds instead of asking; on a store other than the macOS Keychain or
