@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
-	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 // authTest answers auth.test with the given body.
@@ -146,6 +146,7 @@ func TestTokenClients_IgnoreTheTokenChoice(t *testing.T) {
 func TestNewCmd_NoTokens_ReturnsError(t *testing.T) {
 	// Hermetic empty keyring (file backend, temp HOME), so no real token is read.
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 
 	cmd := NewCmd()
 	cmd.SetArgs([]string{})
@@ -160,8 +161,7 @@ func TestNewCmd_NoTokens_ReturnsError(t *testing.T) {
 func TestRunMe_NoIdentityNamesTheProfile(t *testing.T) {
 	// Hermetic empty keyring, so the profile's bundle holds no token.
 	testutil.Setup(t)
-	require.NoError(t, keychain.SetProfile("ci"))
-	t.Cleanup(func() { _ = keychain.SetProfile("") })
+	testprofile.Use(t, "ci")
 
 	err := runMe(&meOptions{}, clients{bot: noToken, user: noToken})
 

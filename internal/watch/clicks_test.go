@@ -13,6 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-cli-collective/cli-common/statedir"
+	"github.com/open-cli-collective/cli-common/statedirtest"
+
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
 )
 
@@ -116,16 +119,40 @@ func TestStore_KeepsTheNewestClicksPastTheLimit(t *testing.T) {
 }
 
 func TestOpen_RefusesAProfileThatIsNotOneDirectory(t *testing.T) {
-	for _, profile := range []string{"..", ".", "a/b"} {
-		_, err := Open(profile, profile)
+	statedirtest.Hermetic(t)
+	for _, profile := range []string{"..", ".", "a/b", ""} {
+		_, err := Open(profile)
 		assert.Error(t, err, profile)
 	}
 	dir, err := storeDir("brand")
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join("profiles", "brand", "watches"), dir)
-	dir, err = storeDir("")
+}
+
+// Every profile's state is under profiles/<segment>/watches, except that an
+// earlier slck's watches/ stays the store of the profile it records, until
+// that profile has a directory of its own.
+func TestOpen_KeepsAnEarlierSlcksWatchesForTheirProfile(t *testing.T) {
+	statedirtest.Hermetic(t)
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
 	require.NoError(t, err)
-	assert.Equal(t, "watches", dir)
+	legacy := filepath.Join(base, "watches")
+	old, err := OpenDir(legacy)
+	require.NoError(t, err)
+	require.NoError(t, old.claim("default"))
+
+	st, err := Open("default")
+	require.NoError(t, err)
+	assert.Equal(t, legacy, st.dir)
+
+	other, err := Open("work")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(base, "profiles", "work", "watches"), other.dir)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "profiles", "default", "watches"), 0o700))
+	moved, err := Open("default")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(base, "profiles", "default", "watches"), moved.dir)
 }
 
 func TestStore_RefusesAnotherProfilesState(t *testing.T) {
@@ -136,7 +163,7 @@ func TestStore_RefusesAnotherProfilesState(t *testing.T) {
 	require.NoError(t, store.claim("default"))
 	err = store.claim("ci")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `holds profile "default"'s watches and clicks, but profile "ci" uses it now`)
+	assert.Contains(t, err.Error(), `holds profile "default"'s watches and clicks, not profile "ci"'s`)
 	watches, err := store.List()
 	require.NoError(t, err)
 	assert.Empty(t, watches, "the owner file is not a watch")
@@ -251,4 +278,93 @@ func TestSyncer_RecordsAClickItCouldNotKeep(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 43, l.PID)
 	assert.NotEmpty(t, l.ClicksLost)
+}
+
+// RemoveState deletes a profile's store (and the legacy store it owns),
+// leaves other profiles' alone, is idempotent, and refuses while the
+// profile's listener is connected.
+func TestRemoveState(t *testing.T) {
+	statedirtest.Hermetic(t)
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
+	require.NoError(t, err)
+	now := time.Unix(1790000000, 0)
+
+	work, err := Open("work")
+	require.NoError(t, err)
+	_, err = Open("home")
+	require.NoError(t, err)
+	require.NoError(t, writeJSON(filepath.Join(work.dir, listenerFile), Listener{PID: 42, LastOK: now}))
+
+	err = RemoveState("work", now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "pid 42")
+	_, err = os.Stat(work.dir)
+	require.NoError(t, err, "a refused remove deleted the store")
+
+	require.NoError(t, RemoveState("work", now.Add(LiveWithin+time.Second)))
+	_, err = os.Stat(filepath.Join(base, "profiles", "work"))
+	assert.True(t, os.IsNotExist(err), "store kept: %v", err)
+	_, err = os.Stat(filepath.Join(base, "profiles", "home", "watches"))
+	assert.NoError(t, err, "another profile's store was removed")
+	require.NoError(t, RemoveState("work", now), "removing again")
+
+	legacy, err := OpenDir(filepath.Join(base, legacyDir))
+	require.NoError(t, err)
+	require.NoError(t, legacy.claim("default"))
+	require.NoError(t, RemoveState("home", now))
+	_, err = os.Stat(legacy.dir)
+	assert.NoError(t, err, "the legacy store of another profile was removed")
+	require.NoError(t, RemoveState("default", now))
+	_, err = os.Stat(legacy.dir)
+	assert.True(t, os.IsNotExist(err), "the profile's legacy store was kept: %v", err)
+}
+
+// A listener that is running but reconnecting (its heartbeat stale) still
+// holds its lock, so RemoveState refuses; a second listener is refused too.
+func TestRemoveState_RefusesARunningListenerWithAStaleHeartbeat(t *testing.T) {
+	statedirtest.Hermetic(t)
+	now := time.Unix(1790000000, 0)
+	work, err := Open("work")
+	require.NoError(t, err)
+	require.NoError(t, writeJSON(filepath.Join(work.dir, listenerFile),
+		Listener{PID: os.Getpid(), LastOK: now.Add(-10 * LiveWithin)}))
+	release, err := work.HoldListener()
+	require.NoError(t, err)
+
+	_, err = work.HoldListener()
+	require.Error(t, err, "a second listener on the store")
+
+	err = CheckRemovable("work", now)
+	require.Error(t, err, "CheckRemovable with the listener running")
+	_, err = os.Stat(work.dir)
+	require.NoError(t, err, "CheckRemovable changed something")
+
+	err = RemoveState("work", now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), fmt.Sprintf("pid %d", os.Getpid()))
+	_, err = os.Stat(work.dir)
+	require.NoError(t, err, "a refused remove deleted the store")
+
+	release()
+	require.NoError(t, CheckRemovable("work", now))
+	_, err = os.Stat(work.dir)
+	require.NoError(t, err, "CheckRemovable deleted the store")
+	require.NoError(t, RemoveState("work", now))
+	_, err = os.Stat(work.dir)
+	assert.True(t, os.IsNotExist(err), "store kept after the listener stopped: %v", err)
+}
+
+// An unreadable legacy owner file is an error, not a fresh start that would
+// abandon the old store.
+func TestOpen_UnreadableLegacyOwnerIsAnError(t *testing.T) {
+	statedirtest.Hermetic(t)
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(base, legacyDir, metaDir), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(base, legacyDir, metaDir, ownerFile), []byte("{not json"), 0o600))
+	_, err = Open("default")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), ownerFile)
+	_, err = os.Stat(filepath.Join(base, "profiles", "default"))
+	assert.True(t, os.IsNotExist(err), "a fresh store was made: %v", err)
 }

@@ -139,8 +139,8 @@ homebrew_casks:
         install_steps: |
           run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/slck"]
     caveats: |
-      To configure slck, run:
-        slck init
+      To configure slck, name a profile and run:
+        slck --profile work init
 
       Tokens are stored in the OS keyring (Keychain on macOS,
       Credential Manager on Windows, Secret Service on Linux).

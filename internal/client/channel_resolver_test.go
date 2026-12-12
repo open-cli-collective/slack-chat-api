@@ -110,7 +110,7 @@ func TestResolveChannel_NotFound(t *testing.T) {
 	_, err := c.ResolveChannel("nonexistent")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
-	assert.Contains(t, err.Error(), "slck channels list")
+	assert.Contains(t, err.Error(), "slck --profile <name> channels list")
 }
 
 func TestResolveChannel_Empty(t *testing.T) {
@@ -329,7 +329,7 @@ func TestResolveMessageDestination_HandleNotFound(t *testing.T) {
 	_, err := c.ResolveMessageDestination("@nobody")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
-	assert.Contains(t, err.Error(), "slck users search")
+	assert.Contains(t, err.Error(), "slck --profile <name> users search")
 }
 
 func TestResolveMessageDestination_HandleAmbiguousAcrossPages(t *testing.T) {

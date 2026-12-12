@@ -16,6 +16,7 @@ import (
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 	"github.com/open-cli-collective/slack-chat-api/internal/watch"
 )
 
@@ -60,7 +61,7 @@ func TestWait_FailsInsteadOfWaitingOnAListenerThatIsGone(t *testing.T) {
 	s, _ := storeWith(t, false)
 	err := runWait(context.Background(), ref, 0, 10*time.Millisecond, s, time.Now)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "slck watch listen")
+	assert.Contains(t, err.Error(), "slck --profile <name> watch listen")
 
 	s, _ = storeWith(t, true)
 	go func() {
@@ -192,6 +193,7 @@ func TestThreadClient_FallsBackToTheBotOnlyWithoutAUserToken(t *testing.T) {
 
 func TestThreadClient_ReadsWithTheBotWhenTheBundleHasNoUserToken(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	st, err := keychain.Open()
 	require.NoError(t, err)
 	require.NoError(t, st.SetBotToken("xoxb-test-only"))
@@ -201,4 +203,16 @@ func TestThreadClient_ReadsWithTheBotWhenTheBundleHasNoUserToken(t *testing.T) {
 	c, err := threadClient()
 	require.NoError(t, err)
 	assert.NotNil(t, c)
+}
+
+// A second listener on a store whose listener is reconnecting (heartbeat
+// stale, lock held) is refused before it connects.
+func TestListen_RefusesASecondListener(t *testing.T) {
+	s, _ := storeWith(t, false)
+	release, err := s.HoldListener()
+	require.NoError(t, err)
+	defer release()
+	err = runListen(context.Background(), s, nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "another `watch listen` is running")
 }

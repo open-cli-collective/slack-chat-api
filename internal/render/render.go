@@ -98,7 +98,7 @@ func Files(files []client.File) string {
 			b.WriteString(", ")
 		}
 		b.WriteString(output.HumanSize(f.Size))
-		b.WriteString(") — slck files download ")
+		b.WriteString(") — slck --profile <name> files download ")
 		b.WriteString(f.ID)
 		b.WriteString("\n")
 	}

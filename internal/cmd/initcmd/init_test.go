@@ -19,6 +19,7 @@ import (
 	appconfig "github.com/open-cli-collective/slack-chat-api/internal/config"
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 // writeLegacyCreds writes the legacy plaintext credentials file at the path
@@ -61,6 +62,7 @@ func hasBot(t *testing.T) bool {
 
 func TestRunInit_FromEnv_BotOnly(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	s := newMockServer(t)
 	defer s.Close()
 	t.Setenv("BOT_TOK", "xoxb-test-token-12345678")
@@ -72,6 +74,7 @@ func TestRunInit_FromEnv_BotOnly(t *testing.T) {
 
 func TestRunInit_FromEnv_BothTokens(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	s := newMockServer(t)
 	defer s.Close()
 	t.Setenv("BOT_TOK", "xoxb-test-token-12345678")
@@ -89,6 +92,7 @@ func TestRunInit_FromEnv_BothTokens(t *testing.T) {
 
 func TestRunInit_Stdin_NoVerify(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	err := runInit(&initOptions{
 		botStdin: true,
 		stdin:    strings.NewReader("xoxb-test-token-12345678\n"),
@@ -102,6 +106,7 @@ func TestRunInit_Stdin_NoVerify(t *testing.T) {
 // backend in a temp HOME, so this no longer races the real macOS keychain.
 func TestRunInit_WrongTokenType(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	err := runInit(&initOptions{
 		botStdin: true,
 		stdin:    strings.NewReader("xoxp-this-is-a-user-token\n"),
@@ -113,6 +118,7 @@ func TestRunInit_WrongTokenType(t *testing.T) {
 
 func TestRunInit_WrongUserTokenType(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	t.Setenv("BOT_TOK", "xoxb-test-token-12345678")
 	t.Setenv("USR_TOK", "xoxb-this-is-a-bot-token")
 	err := runInit(&initOptions{botEnv: "BOT_TOK", userEnv: "USR_TOK", noVerify: true})
@@ -122,6 +128,7 @@ func TestRunInit_WrongUserTokenType(t *testing.T) {
 
 func TestRunInit_Interactive_NoTokensProvided(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	// empty bot prompt, then "n" to the add-user prompt.
 	err := runInit(&initOptions{stdin: strings.NewReader("\nn\n"), noVerify: true})
 	require.NoError(t, err)
@@ -130,6 +137,7 @@ func TestRunInit_Interactive_NoTokensProvided(t *testing.T) {
 
 func TestRunInit_Interactive_CancelOverwrite(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	st, err := keychain.Open()
 	require.NoError(t, err)
 	require.NoError(t, st.SetBotToken("xoxb-existing-token"))
@@ -145,6 +153,7 @@ func TestRunInit_Interactive_CancelOverwrite(t *testing.T) {
 // through the init command's default Open path, not just the resolver.
 func TestRunInit_MigrationConflict_FailsLoudWithoutLeaking(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	pre, err := keychain.Open()
 	require.NoError(t, err)
 	require.NoError(t, pre.SetBotToken("xoxb-OLD-keyring-value"))
@@ -160,10 +169,11 @@ func TestRunInit_MigrationConflict_FailsLoudWithoutLeaking(t *testing.T) {
 }
 
 // `slck init --overwrite` is the only path that forces a legacy value over a
-// conflicting keyring entry. Exercise the CLI flag → OpenForMigrationOverwrite
+// conflicting keyring entry. Exercise the CLI flag → OpenForInit(true)
 // wiring end to end (the resolver itself is unit-tested separately).
 func TestRunInit_OverwriteResolvesMigrationConflict(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	pre, err := keychain.Open()
 	require.NoError(t, err)
 	require.NoError(t, pre.SetBotToken("xoxb-OLD-keyring-value"))
@@ -175,7 +185,7 @@ func TestRunInit_OverwriteResolvesMigrationConflict(t *testing.T) {
 	err = runInit(&initOptions{overwrite: true, stdin: strings.NewReader("\nn\n"), noVerify: true})
 	require.NoError(t, err)
 
-	st, err := keychain.OpenNoMigrate()
+	st, err := keychain.Open()
 	require.NoError(t, err)
 	defer func() { _ = st.Close() }()
 	v, err := st.BotToken()
@@ -193,6 +203,10 @@ func TestRunInit_OverwriteResolvesMigrationConflict(t *testing.T) {
 // would surface here.
 func TestRunInit_RelocationGate_OldOnlyCopied(t *testing.T) {
 	testutil.Setup(t)
+	// The profile the old config.yml's retired credential_ref becomes;
+	// selected without writing the new config.yml, which must not exist yet.
+	require.NoError(t, keychain.SetProfile("from-old"))
+	t.Cleanup(func() { _ = keychain.SetProfile("") })
 	// On Linux old == new path; the gate is a no-op and the test simply
 	// confirms init still works. On macOS/Windows these diverge and the
 	// gate actually performs the copy.
@@ -228,6 +242,7 @@ func TestRunInit_RelocationGate_OldOnlyCopied(t *testing.T) {
 // on Linux where old == new path (the gate short-circuits to relocNone).
 func TestRunInit_RelocationGate_DivergentAbortsBeforeMutation(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	configHome := os.Getenv("XDG_CONFIG_HOME")
 	if configHome == "" {
 		t.Skip("hermetic env did not set XDG_CONFIG_HOME")
@@ -280,6 +295,7 @@ func TestRunInit_RelocationGate_DivergentAbortsBeforeMutation(t *testing.T) {
 
 func TestRunInit_VerificationFailed(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "invalid_auth"})
@@ -292,29 +308,30 @@ func TestRunInit_VerificationFailed(t *testing.T) {
 	assert.Contains(t, err.Error(), "verification failed")
 }
 
-// TestRunInit_ProfileStoresTokensAndLeavesConfigAlone: config.yml describes
-// the default credentials, so init --profile writes the profile's bundle only.
-func TestRunInit_ProfileStoresTokensAndLeavesConfigAlone(t *testing.T) {
+// TestRunInit_ProfileStoresTokensUnderItsOwnBundle: init writes the bundle
+// of the profile --profile names, and records the workspace on that profile
+// only.
+func TestRunInit_ProfileStoresTokensUnderItsOwnBundle(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Add(t, "home")
 	s := newMockServer(t)
 	defer s.Close()
 	t.Setenv("BOT_TOK", "xoxb-test-token-12345678")
-	require.NoError(t, keychain.SetProfile("ci"))
-	t.Cleanup(func() { _ = keychain.SetProfile("") })
+	testprofile.Use(t, "ci")
 
 	err := runInit(&initOptions{botEnv: "BOT_TOK", newClient: mockClient(s)})
 	require.NoError(t, err)
 
-	st, err := keychain.OpenRef("slack-chat-api/ci")
+	st, err := testprofile.Open(t, "ci")
 	require.NoError(t, err)
 	assert.True(t, st.HasBotToken())
 	_ = st.Close()
-	def, err := keychain.OpenRef("slack-chat-api/default")
+	home, err := testprofile.Open(t, "home")
 	require.NoError(t, err)
-	assert.False(t, def.HasBotToken())
-	_ = def.Close()
-	path, err := appconfig.Path()
+	assert.False(t, home.HasBotToken())
+	_ = home.Close()
+	cfg, err := appconfig.LoadForRuntime()
 	require.NoError(t, err)
-	_, err = os.Stat(path)
-	assert.True(t, errors.Is(err, os.ErrNotExist), "init --profile wrote config.yml: %v", err)
+	assert.NotEmpty(t, cfg.Profiles["ci"].Workspace)
+	assert.Empty(t, cfg.Profiles["home"].Workspace)
 }

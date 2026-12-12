@@ -332,3 +332,23 @@ func TestTheTextNamesTheItemAndNeverTheToken(t *testing.T) {
 		t.Fatal("token in text")
 	}
 }
+
+// unreadableAccess is a Keychain item whose access control could not be read.
+type unreadableAccess struct{ plainKeys }
+
+func (unreadableAccess) GetQuiet() (keychain.QuietRead, error) {
+	return keychain.QuietRead{Outcome: keychain.QuietNeedsPerson, Status: -25243}, nil
+}
+
+// An access control the quiet read could not read is needs_dialog (exit 3),
+// with the status in the message, and nothing is read.
+func TestUnreadableAccessIsNeedsDialog(t *testing.T) {
+	keys := &unreadableAccess{}
+	got := check(t, keys, Args{NoDialog: true})
+	if got.Outcome != OutcomeNeedsDialog || got.ExitCode() != 3 || keys.reads != 0 {
+		t.Fatalf("got %+v reads=%d", got, keys.reads)
+	}
+	if !strings.Contains(got.Failure().Error(), "status -25243") {
+		t.Fatalf("failure: %v", got.Failure())
+	}
+}

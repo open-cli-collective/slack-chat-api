@@ -23,8 +23,8 @@ func newReadCmd() *cobra.Command {
 		Long: `Read the conversation thread for a message ref.
 
 A message ref is the composite identity for a message in a channel:
-  <channel_id>/<ts>           e.g. C02DF3BEUGN/1777469221.721439
-  Slack permalink             e.g. https://workspace.slack.com/archives/C02DF3BEUGN/p1777469221721439
+  <channel_id>/<ts>           e.g. C0123ABCD45/1790000000.123456
+  Slack permalink             e.g. https://workspace.slack.com/archives/C0123ABCD45/p1777469221721439
 
 Refs are emitted as the REF column by 'slck search messages' and 'slck search all'.
 
@@ -36,8 +36,8 @@ With --output table, each message is one row of a pipe-delimited table
 (TS | USER_ID | USER | TEXT), as 'slck messages thread' prints it.
 
 Examples:
-  slck messages read C02DF3BEUGN/1777469221.721439
-  slck --as-user messages read C02DF3BEUGN/1777469221.721439`,
+  slck --profile work messages read C0123ABCD45/1790000000.123456
+  slck --profile work --as-user messages read C0123ABCD45/1790000000.123456`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runRead(args[0], opts, nil)

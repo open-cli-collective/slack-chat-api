@@ -18,8 +18,8 @@ func newAddCmd() *cobra.Command {
 The timestamp is the message's ts (1234567890.123456), its p-prefixed form,
 or the message's Slack URL. Pinning a message that is already pinned
 succeeds and says so. Requires the pins:write scope.`,
-		Example: `  slck pins add C1234567890 1234567890.123456
-  slck pins add general 1234567890.123456 --as-user`,
+		Example: `  slck --profile work pins add C1234567890 1234567890.123456
+  slck --profile work pins add general 1234567890.123456 --as-user`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)

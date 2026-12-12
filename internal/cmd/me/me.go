@@ -1,7 +1,6 @@
 package me
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -112,10 +111,8 @@ func runMe(opts *meOptions, c clients) error {
 	result.Workspace = workspace
 
 	if result.Bot == nil && result.User == nil {
-		if p := keychain.Profile(); p != "" {
-			return fmt.Errorf("no bot or user token authenticated under profile %s; run 'slck --profile %s init' to configure it", p, p)
-		}
-		return errors.New("no bot or user token authenticated; run 'slck init' to configure authentication")
+		p := keychain.Profile()
+		return fmt.Errorf("no bot or user token authenticated under profile %s; run 'slck --profile %s init' to configure it", p, p)
 	}
 
 	if result.Bot != nil {

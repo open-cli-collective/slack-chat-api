@@ -40,6 +40,7 @@ the only output.`,
 // showStatus is the non-secret view (§1.11 item 3): presence, backend, ref,
 // workspace — never a token value, not even a masked prefix.
 type showStatus struct {
+	Profile          string `json:"profile"`
 	Ref              string `json:"credential_ref"`
 	Backend          string `json:"backend"`
 	BackendSource    string `json:"backend_source"`
@@ -65,20 +66,16 @@ func runShow(opts *showOptions) error {
 	// It must remain usable during an unresolved §1.8 conflict so the user
 	// can see which keys are where before remediating — running migration
 	// first would fail it with ErrMigrationConflict and hide that state.
-	st, err := keychain.OpenNoMigrate()
+	st, err := keychain.Open()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = st.Close() }()
 
-	// config.yml's workspace describes the default credentials, not a
-	// --profile bundle.
-	workspace := cfg.Workspace
-	if st.Profiled() {
-		workspace = ""
-	}
+	workspace := cfg.Profiles[st.Name()].Workspace
 	backend, src := st.Backend()
 	status := showStatus{
+		Profile:        st.Name(),
 		Ref:            st.Ref(),
 		Backend:        string(backend),
 		BackendSource:  string(src),
@@ -106,6 +103,7 @@ func runShow(opts *showOptions) error {
 		return output.PrintJSON(status)
 	}
 
+	output.Printf("Profile:        %s\n", status.Profile)
 	output.Printf("Credential ref: %s\n", status.Ref)
 	output.Printf("Backend:        %s (%s)\n", status.Backend, status.BackendSource)
 	if status.KeyringBackend != "" {
@@ -130,8 +128,8 @@ func runShow(opts *showOptions) error {
 	output.Printf("app_token:      %s\n", presence(status.AppToken))
 	if !status.BotToken && !status.UserToken && !status.AppConfigToken && !status.AppToken {
 		output.Println()
-		output.Println("No credentials configured. Run 'slck init' or")
-		output.Println("'slck set-credential --key bot_token --stdin'.")
+		output.Printf("No credentials configured. Run 'slck --profile %s init' or\n", status.Profile)
+		output.Printf("'slck --profile %s set-credential --key bot_token --stdin'.\n", status.Profile)
 	}
 	return nil
 }

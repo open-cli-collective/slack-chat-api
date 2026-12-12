@@ -47,7 +47,7 @@ type candidate struct {
 // `--overwrite` path, reached via keychain.OpenForMigrationOverwrite) forces
 // a legacy value over an existing keyring entry; it cannot resolve a
 // legacy-vs-legacy disagreement — the user must still pick.
-func migrateLegacyOverwrite(s *Store, cfg *config.Config, overwrite bool) error {
+func migrateLegacyOverwrite(s *Store, overwrite bool) error {
 	cands := discover(s.service)
 	if len(cands) == 0 {
 		return nil // nothing legacy on disk/keychain — the steady state
@@ -85,14 +85,14 @@ func migrateLegacyOverwrite(s *Store, cfg *config.Config, overwrite bool) error 
 
 	cleanups := plan.cleanups
 
-	// Phase 4: delete the legacy originals, then persist credential_ref so
-	// the migration is not re-attempted (§1.8 "adding credential_ref").
+	// Phase 4: delete the legacy originals, then save config.yml (§1.8),
+	// so it exists with this profile in it.
 	for _, del := range cleanups {
 		if err := del(); err != nil {
 			return fmt.Errorf("migration wrote the keyring but could not remove a legacy original (%s): %w", s.ref, err)
 		}
 	}
-	if err := cfg.Save(); err != nil {
+	if err := config.Edit(func(*config.Config) error { return nil }); err != nil {
 		return fmt.Errorf("migration succeeded but writing config.yml failed: %w", err)
 	}
 	return nil

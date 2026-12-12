@@ -13,7 +13,7 @@ DIST_DIR = dist
 # exclude the 1Password and passage backends credstore never exposes.
 export GOFLAGS := -tags=keyring_no1password,keyring_nopassage
 
-.PHONY: all build test test-cover test-short lint fmt deps verify clean release checksums install uninstall
+.PHONY: all check build test test-cover test-short lint fmt deps verify clean release checksums install uninstall
 
 all: build
 
@@ -29,6 +29,16 @@ test-cover:
 
 test-short:
 	go test -v -short ./...
+
+# check is what CI's go-test and go-lint jobs run, plus go.mod tidiness.
+# check also lints as Linux and Windows: CI lints on Linux, where files
+# built only for macOS are absent.
+check:
+	go mod tidy -diff
+	$(MAKE) lint
+	GOOS=linux golangci-lint run
+	GOOS=windows golangci-lint run
+	$(MAKE) test
 
 lint:
 	golangci-lint run

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,6 +19,7 @@ import (
 	"github.com/open-cli-collective/cli-common/statedir"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/filelock"
 	"github.com/open-cli-collective/slack-chat-api/internal/messageref"
 )
 
@@ -95,9 +97,9 @@ func (l Listener) Describe(now time.Time) string {
 		return fmt.Sprintf("connected since %s (pid %d)", l.ConnectedSince.Local().Format("2006-01-02 15:04"), l.PID)
 	}
 	if l.LastOK.IsZero() {
-		return "not running; start it with `slck watch listen`"
+		return "not running; start it with `slck --profile <name> watch listen`"
 	}
-	return fmt.Sprintf("not connected since %s; start it with `slck watch listen`", l.LastOK.Local().Format("2006-01-02 15:04"))
+	return fmt.Sprintf("not connected since %s; start it with `slck --profile <name> watch listen`", l.LastOK.Local().Format("2006-01-02 15:04"))
 }
 
 // Store is the directory of watch files.
@@ -105,14 +107,21 @@ type Store struct {
 	dir string
 }
 
-// Open returns a profile's store in slck's data directory, creating it:
-// `watches/` for config.yml's own bundle (profile ""), and
-// `profiles/<profile>/watches/` for another, so each workspace keeps its own
-// watches, clicks and listener. owner names the bundle the store serves; the
-// store records it on first use and refuses another, since `watches/` passes
-// to another bundle when config.yml's credential_ref changes.
-func Open(profile, owner string) (*Store, error) {
-	sub, err := storeDir(profile)
+// Open returns the store of the profile whose credential segment is
+// segment, creating it: `profiles/<segment>/watches/` in slck's data
+// directory, so each workspace keeps its own watches, clicks and listener.
+//
+// An earlier slck kept the state of config.yml's credential_ref bundle in
+// `watches/`, recording its profile in meta/owner.json. While
+// `profiles/<segment>/watches/` does not exist and `watches/` belongs to
+// segment, that directory stays the profile's store, so its watches and a
+// listener already running keep working. The store records its profile on
+// first use and refuses another's.
+func Open(segment string) (*Store, error) {
+	if segment == "" {
+		return nil, errors.New("watch: no profile")
+	}
+	sub, err := storeDir(segment)
 	if err != nil {
 		return nil, err
 	}
@@ -120,14 +129,141 @@ func Open(profile, owner string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := OpenDir(filepath.Join(base, sub))
+	dir, err := resolveDir(base, sub, segment)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.claim(owner); err != nil {
+	s, err := OpenDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.claim(segment); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// legacyDir is where an earlier slck kept its default bundle's store.
+const legacyDir = "watches"
+
+// resolveDir is the store directory of segment under base: sub, unless sub
+// does not exist yet and the legacy directory belongs to segment. A stat or
+// owner file that cannot be read is an error, not a reason to start afresh.
+func resolveDir(base, sub, segment string) (string, error) {
+	dir := filepath.Join(base, sub)
+	have, err := exists(dir)
+	if err != nil || have {
+		return dir, err
+	}
+	legacy := filepath.Join(base, legacyDir)
+	owned, err := ownedBy(legacy, segment)
+	if err != nil {
+		return "", err
+	}
+	if owned {
+		return legacy, nil
+	}
+	return dir, nil
+}
+
+func exists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	}
+	return false, fmt.Errorf("checking the watch directory: %w", err)
+}
+
+// ownedBy reports whether the store in dir records profile as its owner. A
+// missing directory or owner file is not owned; an unreadable one is an
+// error.
+func ownedBy(dir, profile string) (bool, error) {
+	var rec ownerRecord
+	err := readJSON(filepath.Join(dir, metaDir, ownerFile), &rec)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("reading %s: %w", filepath.Join(dir, metaDir, ownerFile), err)
+	}
+	return rec.Profile == profile, nil
+}
+
+// CheckRemovable refuses, changing nothing, while the listener of the
+// profile whose credential segment is segment runs (it holds its lock, or
+// its heartbeat is recent). `slck profiles remove` calls it before deleting
+// anything.
+func CheckRemovable(segment string, now time.Time) error {
+	_, _, err := stateDirs(segment, now)
+	return err
+}
+
+// RemoveState deletes the watches, clicks and listener record of the
+// profile whose credential segment is segment (`slck profiles remove`):
+// profiles/<segment>/ in slck's data directory, and the legacy watches/
+// when it belongs to segment. State that is already gone is success. It
+// checks again as CheckRemovable does, and refuses, changing nothing, while
+// that profile's listener runs.
+func RemoveState(segment string, now time.Time) error {
+	base, dirs, err := stateDirs(segment, now)
+	if err != nil {
+		return err
+	}
+	sub, _ := storeDir(segment)
+	legacy := filepath.Join(base, legacyDir)
+	if len(dirs) > 0 && dirs[len(dirs)-1] == legacy {
+		if err := os.RemoveAll(legacy); err != nil {
+			return fmt.Errorf("removing %s: %w", legacy, err)
+		}
+	}
+	profileDir := filepath.Join(base, filepath.Dir(sub))
+	if err := os.RemoveAll(profileDir); err != nil {
+		return fmt.Errorf("removing %s: %w", profileDir, err)
+	}
+	return nil
+}
+
+// stateDirs returns slck's data directory and segment's existing state
+// directories (its own, then the legacy one when it owns it), or an error
+// when its listener runs.
+func stateDirs(segment string, now time.Time) (base string, dirs []string, err error) {
+	sub, err := storeDir(segment)
+	if err != nil {
+		return "", nil, err
+	}
+	base, err = statedir.Data{Tool: "slck"}.DataDir()
+	if err != nil {
+		return "", nil, err
+	}
+	if have, err := exists(filepath.Join(base, sub)); err != nil {
+		return "", nil, err
+	} else if have {
+		dirs = append(dirs, filepath.Join(base, sub))
+	}
+	legacy := filepath.Join(base, legacyDir)
+	if owned, err := ownedBy(legacy, segment); err != nil {
+		return "", nil, err
+	} else if owned {
+		dirs = append(dirs, legacy)
+	}
+	for _, d := range dirs {
+		var l Listener
+		err := readJSON(filepath.Join(d, listenerFile), &l)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", nil, err
+		}
+		running, err := listenerHeld(d)
+		if err != nil {
+			return "", nil, err
+		}
+		if running || l.Live(now) {
+			return "", nil, fmt.Errorf("profile's watch listener is running (pid %d); stop `slck --profile <name> watch listen` first", l.PID)
+		}
+	}
+	return base, dirs, nil
 }
 
 const ownerFile = "owner.json"
@@ -152,7 +288,7 @@ func (s *Store) claim(owner string) error {
 			return err
 		}
 		if rec.Profile != owner {
-			return fmt.Errorf("%s holds profile %q's watches and clicks, but profile %q uses it now (config.yml's credential_ref changed). Stop any `slck watch listen` running for either profile, move the directory to profiles/%s/watches beside it, move profiles/%s/watches here if it exists, and start the listeners again", s.dir, rec.Profile, owner, rec.Profile, owner)
+			return fmt.Errorf("%s holds profile %q's watches and clicks, not profile %q's. Stop any `slck --profile <name> watch listen` running for either profile, move the directory to profiles/%s/watches in slck's data directory, and start the listeners again", s.dir, rec.Profile, owner, rec.Profile)
 		}
 		return nil
 	})
@@ -160,9 +296,6 @@ func (s *Store) claim(owner string) error {
 
 // storeDir is a profile's store under slck's data directory.
 func storeDir(profile string) (string, error) {
-	if profile == "" {
-		return "watches", nil
-	}
 	if profile == "." || profile == ".." || filepath.Base(profile) != profile {
 		return "", fmt.Errorf("profile %q cannot name a directory", profile)
 	}
@@ -300,12 +433,49 @@ func (s *Store) write(w *Watch) error {
 
 const storeLock = ".lock"
 
+// listenerLock is held by a running listener for its whole life, connected
+// or not, so RemoveState sees a listener whose heartbeat has gone stale
+// while it reconnects.
+const listenerLock = "listener.lock"
+
+// HoldListener marks the store as having a running listener until release
+// is called (or the process exits). A second listener on the store is
+// refused.
+func (s *Store) HoldListener() (release func(), err error) {
+	release, err = filelock.TryLock(s.meta(listenerLock))
+	if errors.Is(err, filelock.ErrBusy) {
+		return nil, errors.New("another `watch listen` is running for this profile")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("locking the listener: %w", err)
+	}
+	return release, nil
+}
+
+// listenerHeld reports whether a listener holds the store in dir. It takes
+// the lock and lets it go at once: Windows cannot delete a file held open.
+func listenerHeld(dir string) (bool, error) {
+	path := filepath.Join(dir, metaDir, listenerLock)
+	if have, err := exists(path); err != nil || !have {
+		return false, err
+	}
+	release, err := filelock.TryLock(path)
+	if errors.Is(err, filelock.ErrBusy) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("checking the listener: %w", err)
+	}
+	release()
+	return false, nil
+}
+
 // withLock runs fn holding the store's lock file, which serializes writers
 // across processes: the listener, and add and remove from the CLI. Holders
 // only read and write files; nothing that waits on the network runs under
 // it.
 func (s *Store) withLock(fn func() error) error {
-	unlock, err := lockFile(filepath.Join(s.dir, storeLock))
+	unlock, err := filelock.Lock(filepath.Join(s.dir, storeLock))
 	if err != nil {
 		return fmt.Errorf("locking the watch store: %w", err)
 	}

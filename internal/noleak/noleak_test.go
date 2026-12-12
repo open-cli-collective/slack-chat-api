@@ -28,6 +28,7 @@ import (
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 const secret = "xoxb-NOLEAK-canary-7f3a9c2e1d8b4a6f0011"
@@ -88,6 +89,7 @@ func assertNoLeak(t *testing.T, name, captured string) {
 
 func TestNoLeak_ConfigShowText(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed(t)
 	c := cfgcmd.NewCmd()
 	c.SetArgs([]string{"show"})
@@ -102,6 +104,7 @@ func TestNoLeak_ConfigShowText(t *testing.T) {
 // command with the local --json flag.
 func TestNoLeak_ConfigShowJSON(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed(t)
 	c := cfgcmd.NewCmd()
 	c.SetArgs([]string{"show", "--json"})
@@ -111,6 +114,7 @@ func TestNoLeak_ConfigShowJSON(t *testing.T) {
 func TestNoLeak_DeleteTokenAndClear(t *testing.T) {
 	for _, args := range [][]string{{"delete-token", "--force"}, {"clear"}, {"clear", "--all"}} {
 		testutil.Setup(t)
+		testprofile.Use(t, "default")
 		seed(t)
 		c := cfgcmd.NewCmd()
 		c.SetArgs(args)
@@ -121,6 +125,7 @@ func TestNoLeak_DeleteTokenAndClear(t *testing.T) {
 
 func TestNoLeak_SetCredentialStdin(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	c := setcred.NewCmd()
 	c.SetArgs([]string{"--key", "bot_token", "--stdin"})
 	out := captureAll(t, secret+"\n", func() { _ = c.Execute() })
@@ -129,6 +134,7 @@ func TestNoLeak_SetCredentialStdin(t *testing.T) {
 
 func TestNoLeak_InitFromEnv(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	t.Setenv("NOLEAK_BOT", secret)
 	c := initcmd.NewCmd()
 	c.SetArgs([]string{"--bot-token-from-env", "NOLEAK_BOT", "--no-verify"})
@@ -138,6 +144,7 @@ func TestNoLeak_InitFromEnv(t *testing.T) {
 
 func TestNoLeak_Me(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed(t)
 	c := me.NewCmd()
 	c.SetArgs([]string{})
@@ -148,6 +155,7 @@ func TestNoLeak_Me(t *testing.T) {
 
 func TestNoLeak_ConfigTest(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed(t)
 	c := cfgcmd.NewCmd()
 	c.SetArgs([]string{"test"})
@@ -160,6 +168,7 @@ func TestNoLeak_ConfigTest(t *testing.T) {
 func TestNoLeak_AuthKey(t *testing.T) {
 	for _, args := range [][]string{{"key"}, {"key", "--json"}} {
 		testutil.Setup(t)
+		testprofile.Use(t, "default")
 		seed(t)
 		c := authcmd.NewCmd()
 		c.SetArgs(args)
@@ -193,6 +202,7 @@ func TestNoLeak_APICommandClasses(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			testutil.Setup(t)
+			testprofile.Use(t, "default")
 			seed(t)
 			c := tc.cmd()
 			c.SetArgs(tc.args)
@@ -224,6 +234,7 @@ func TestNoLeak_AppConfigToken(t *testing.T) {
 	}
 
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	set := setcred.NewCmd()
 	set.SetArgs([]string{"--key", "app_config_token", "--stdin"})
 	check("set-credential app_config_token", captureAll(t,

@@ -30,7 +30,9 @@ keychain_probe:
   # The pre-migration gate script used `--output json`, which became stale after
   # the output-rendering §2 rollout restricted --output and added the local
   # --json flag; carrying it forward verbatim would fail the release gate.
-  command: ["config", "show", "--json"]
+  # --profile is required (no default): the seeded credential_ref becomes the
+  # profile `default`, which the probe names.
+  command: ["--profile", "default", "config", "show", "--json"]
   output: json
   assertions:
     .backend: keychain

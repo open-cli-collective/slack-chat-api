@@ -33,7 +33,7 @@ func (s *session) do(call func(token string) error) error {
 	}
 	pair, err := apptoken.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("stored %w; store a new pair with `slck set-credential --key app_config_token --stdin`", err)
+		return fmt.Errorf("stored %w; store a new pair with `slck --profile <name> set-credential --key app_config_token --stdin`", err)
 	}
 	rotated := false
 	if pair.NeedsRotation(s.now()) {

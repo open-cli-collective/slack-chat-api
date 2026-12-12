@@ -36,10 +36,10 @@ Use --field to limit search to a specific field.
 Bot users are excluded by default. Use --include-bots to include them.
 
 Examples:
-  slck users search "john"
-  slck users search "john@company.com" --field email
-  slck users search "John Smith" --field display_name
-  slck users search "bot" --include-bots`,
+  slck --profile work users search "john"
+  slck --profile work users search "john@example.com" --field email
+  slck --profile work users search "John Smith" --field display_name
+  slck --profile work users search "bot" --include-bots`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runSearch(args[0], opts, nil)
