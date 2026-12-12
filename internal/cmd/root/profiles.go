@@ -85,13 +85,17 @@ func (profileHost) Rename(from, to string) error {
 	return appconfig.Edit(func(cfg *appconfig.Config) error { return cfg.Profiles.Rename(from, to, appconfig.Bin) })
 }
 
-// Remove deletes the profile's per-machine state (its watches, clicks and
-// listener record; refused while its listener runs), then its credentials
-// under its credential segment, then its config entry. Each step treats
-// what is already gone as done, so a remove that failed part way finishes
-// when run again. Only the last step holds config.yml's lock: deleting
-// credentials can wait on a keychain dialog, and other slck processes must
-// not wait on it to change config.yml.
+// deleteBundle deletes a profile's credentials; tests replace it.
+var deleteBundle = keychain.DeleteBundle
+
+// Remove refuses while the profile's listener runs, then deletes its
+// credentials under its credential segment, then its watch state, then its
+// config entry. A failed credential delete (a locked keychain, a denied
+// dialog) therefore leaves the profile whole. Each step treats what is
+// already gone as done, so a remove that stopped part way finishes when run
+// again. Only the last step holds config.yml's lock: deleting credentials
+// can wait on a keychain dialog, and other slck processes must not wait on
+// it to change config.yml.
 func (profileHost) Remove(name string) error {
 	cfg, err := appconfig.LoadForRuntime()
 	if err != nil {
@@ -101,29 +105,14 @@ func (profileHost) Remove(name string) error {
 	if err != nil {
 		return err
 	}
+	if err := watch.CheckRemovable(seg, time.Now()); err != nil {
+		return err
+	}
+	if _, err := deleteBundle(cfg, seg); err != nil {
+		return err
+	}
 	if err := watch.RemoveState(seg, time.Now()); err != nil {
 		return err
 	}
-	if _, err := keychain.DeleteBundle(cfg, seg); err != nil {
-		return err
-	}
-	return appconfig.Edit(func(cfg *appconfig.Config) error {
-		// Another slck may have changed the profiles since the load above.
-		changed := fmt.Errorf("profile %q was changed while it was being removed; "+
-			"its credentials under %s/%s are deleted; check `%s profiles list`",
-			name, appconfig.Service, seg, appconfig.Bin)
-		if _, ok := cfg.Profiles[name]; !ok {
-			for _, other := range cfg.ProfileNames() {
-				if s, _ := cfg.Profiles.Segment(other, appconfig.Bin); s == seg {
-					return changed // renamed meanwhile
-				}
-			}
-			return nil // removed meanwhile by another `profiles remove`
-		}
-		if now, _ := cfg.Profiles.Segment(name, appconfig.Bin); now != seg {
-			return changed
-		}
-		_, err := cfg.Profiles.Remove(name, appconfig.Bin)
-		return err
-	})
+	return appconfig.Edit(func(cfg *appconfig.Config) error { return cfg.RemoveIfSegment(name, seg) })
 }

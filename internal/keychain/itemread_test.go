@@ -163,3 +163,43 @@ func TestReadAfterPrediction(t *testing.T) {
 		t.Fatal("a failure that is not a refusal was swallowed")
 	}
 }
+
+// The inspection's status: not found is absent (locked or not); any other
+// status the inspection could not read past, refusal or not, needs a
+// person (exit 3 under --no-dialog), never a hard error; status 0 follows
+// the access facts.
+func TestQuietFromInspection(t *testing.T) {
+	unlocked := func() bool { return false }
+	locked := func() bool { return true }
+	silent := itemAccess{Locked: 0, DecryptSecurity: true}
+	asks := itemAccess{Locked: 0}
+	cases := []struct {
+		name       string
+		status     int
+		access     itemAccess
+		locked     func() bool
+		want       QuietOutcome
+		wantStatus int
+		done       bool
+	}{
+		{"not found", errSecItemNotFound, itemAccess{}, unlocked, QuietAbsent, 0, true},
+		{"not found, locked keychain", errSecItemNotFound, itemAccess{}, locked, QuietAbsentLocked, 0, true},
+		{"interaction not allowed", errSecInteractionNotAllowed, itemAccess{}, unlocked, QuietNeedsPerson, errSecInteractionNotAllowed, true},
+		{"auth failed", errSecAuthFailed, itemAccess{}, unlocked, QuietNeedsPerson, errSecAuthFailed, true},
+		{"no access for item", -25243, itemAccess{}, unlocked, QuietNeedsPerson, -25243, true},
+		{"unknown status", -67000, silent, unlocked, QuietNeedsPerson, -67000, true},
+		{"read, security not trusted", 0, asks, unlocked, QuietNeedsPerson, 0, true},
+		{"read, security trusted", 0, silent, unlocked, QuietFound, 0, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			q, done := quietFromInspection(c.status, c.access, c.locked)
+			if done != c.done {
+				t.Fatalf("done = %v, want %v", done, c.done)
+			}
+			if done && (q.Outcome != c.want || q.Status != c.wantStatus) {
+				t.Fatalf("got %+v, want outcome %v status %d", q, c.want, c.wantStatus)
+			}
+		})
+	}
+}

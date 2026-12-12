@@ -402,3 +402,31 @@ func (c *Config) Save() error {
 	}
 	return nil
 }
+
+// RemoveIfSegment drops profile name's entry when its credentials still
+// live under seg, the segment `profiles remove` read before it deleted them
+// without the lock. Between that read and this locked edit another slck may
+// have changed the profiles:
+//   - name gone and no profile under seg: removed meanwhile; nothing to do.
+//   - name gone and another profile under seg: renamed meanwhile; an error.
+//   - name now under another segment: an error.
+//
+// Both errors say that seg's credentials are already deleted.
+func (c *Config) RemoveIfSegment(name, seg string) error {
+	changed := fmt.Errorf("profile %q was changed while it was being removed; "+
+		"its credentials under %s/%s are deleted; check `%s profiles list`",
+		name, Service, seg, Bin)
+	if _, ok := c.Profiles[name]; !ok {
+		for _, other := range c.ProfileNames() {
+			if s, _ := c.Profiles.Segment(other, Bin); s == seg {
+				return changed
+			}
+		}
+		return nil
+	}
+	if now, _ := c.Profiles.Segment(name, Bin); now != seg {
+		return changed
+	}
+	_, err := c.Profiles.Remove(name, Bin)
+	return err
+}

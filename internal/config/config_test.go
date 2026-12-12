@@ -308,3 +308,92 @@ func TestSave_RoundTrip(t *testing.T) {
 		t.Errorf("round-trip mismatch: in=%+v out=%+v", in, out)
 	}
 }
+
+// RemoveIfSegment reconciles `profiles remove` with a writer that changed
+// the profiles between its unlocked load and its locked edit, each case
+// driven through Edit as the command runs it.
+func TestRemoveIfSegment(t *testing.T) {
+	setup := func(t *testing.T, between func(*Config) error) error {
+		t.Helper()
+		hermeticConfig(t)
+		if err := Edit(func(c *Config) error {
+			if err := c.Profiles.Add("work"); err != nil {
+				return err
+			}
+			return c.Profiles.Add("home")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := LoadForRuntime()
+		if err != nil {
+			t.Fatal(err)
+		}
+		seg, err := loaded.Profiles.Segment("work", Bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if between != nil {
+			if err := Edit(between); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return Edit(func(c *Config) error { return c.RemoveIfSegment("work", seg) })
+	}
+	names := func(t *testing.T) []string {
+		t.Helper()
+		cfg, err := LoadForRuntime()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.ProfileNames()
+	}
+
+	t.Run("normal", func(t *testing.T) {
+		if err := setup(t, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := names(t); !reflect.DeepEqual(got, []string{"home"}) {
+			t.Fatalf("profiles = %v", got)
+		}
+	})
+	t.Run("removed meanwhile", func(t *testing.T) {
+		err := setup(t, func(c *Config) error { _, err := c.Profiles.Remove("work", Bin); return err })
+		if err != nil {
+			t.Fatalf("a profile already removed: %v", err)
+		}
+		if got := names(t); !reflect.DeepEqual(got, []string{"home"}) {
+			t.Fatalf("profiles = %v", got)
+		}
+	})
+	t.Run("renamed meanwhile", func(t *testing.T) {
+		err := setup(t, func(c *Config) error { return c.Profiles.Rename("work", "office", Bin) })
+		if err == nil || !strings.Contains(err.Error(), "changed while it was being removed") {
+			t.Fatalf("err = %v", err)
+		}
+		if got := names(t); !reflect.DeepEqual(got, []string{"home", "office"}) {
+			t.Fatalf("the renamed profile was dropped: %v", got)
+		}
+	})
+	t.Run("segment changed", func(t *testing.T) {
+		// work's entry now keeps its credentials under another segment
+		// (renamed away, and a new work recorded under "elsewhere").
+		err := setup(t, func(c *Config) error {
+			if err := c.Profiles.Rename("work", "office", Bin); err != nil {
+				return err
+			}
+			p := c.Profiles["office"]
+			p.CredentialProfile = ""
+			c.Profiles["office"] = p
+			w := Profile{}
+			w.CredentialProfile = "elsewhere"
+			c.Profiles["work"] = w
+			return nil
+		})
+		if err == nil || !strings.Contains(err.Error(), "changed while it was being removed") {
+			t.Fatalf("err = %v", err)
+		}
+		if got := names(t); !reflect.DeepEqual(got, []string{"home", "office", "work"}) {
+			t.Fatalf("a profile was dropped: %v", got)
+		}
+	})
+}

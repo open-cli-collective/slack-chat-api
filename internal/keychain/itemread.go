@@ -33,6 +33,9 @@ const (
 type QuietRead struct {
 	Outcome QuietOutcome
 	Secret  string
+	// Status is the platform's code when the item's access could not be
+	// read (QuietNeedsPerson); 0 otherwise.
+	Status int
 }
 
 // AskedOutcome is what a read that may ask the person found.
@@ -282,6 +285,29 @@ func askedFromStatus(status int, data []byte) (AskedRead, error) {
 		return AskedRead{Outcome: AskedRefused, Status: status}, nil
 	}
 	return AskedRead{}, fmt.Errorf("reading credential: OSStatus %d", status)
+}
+
+// quietFromInspection is GetQuiet's answer from the access inspection: its
+// status and the access facts it read. done is false only when the
+// inspection predicts a read without a dialog, and the real read follows. An
+// access that cannot be read, whatever the status, needs a person:
+// `security` is likely to ask for such an item. locked is asked only for an
+// absent item.
+func quietFromInspection(status int, access itemAccess, locked func() bool) (q QuietRead, done bool) {
+	switch {
+	case status == errSecItemNotFound:
+		// A locked keychain that macOS does not describe is not one a write
+		// can be promised in.
+		if locked() {
+			return QuietRead{Outcome: QuietAbsentLocked}, true
+		}
+		return QuietRead{Outcome: QuietAbsent}, true
+	case status != 0:
+		return QuietRead{Outcome: QuietNeedsPerson, Status: status}, true
+	case !access.SecurityReadsSilently():
+		return QuietRead{Outcome: QuietNeedsPerson}, true
+	}
+	return QuietRead{}, false
 }
 
 // quietFromAsked turns a read made with interaction off into a quiet answer.

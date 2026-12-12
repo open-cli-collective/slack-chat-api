@@ -450,10 +450,12 @@ Each profile is an entry under `profiles:` in `config.yml` and a bundle in the
 keyring, `slack-chat-api/<name>`, holding its own `bot_token`, `user_token`,
 `app_config_token` and `app_token`. A renamed profile records the old name as
 `credential_profile`, so its keychain items keep their names and macOS asks for
-no new grant. `profiles remove` deletes the profile's watch state (refused
-while its `watch listen` runs, connected or reconnecting), then its
-credentials, then its entry; anything already gone counts as deleted, so a
-remove that stopped part way finishes when run again. Commands that change
+no new grant. `profiles remove` is refused while the profile's `watch listen`
+runs, connected or reconnecting. Otherwise it deletes the profile's
+credentials, then its watch state, then its entry, so a credential delete that
+fails (a locked keychain, a denied dialog) leaves the profile whole. Anything
+already gone counts as deleted, so a remove that stopped part way finishes
+when run again. Commands that change
 `config.yml` (`profiles`, `init`) hold a lock on `config.yml.lock` beside it
 only while they read and write the file, so several run at once lose nothing.
 One that cannot get the lock within 10 s fails instead of waiting. A second

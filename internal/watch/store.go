@@ -192,46 +192,28 @@ func ownedBy(dir, profile string) (bool, error) {
 	return rec.Profile == profile, nil
 }
 
+// CheckRemovable refuses, changing nothing, while the listener of the
+// profile whose credential segment is segment runs (it holds its lock, or
+// its heartbeat is recent). `slck profiles remove` calls it before deleting
+// anything.
+func CheckRemovable(segment string, now time.Time) error {
+	_, _, err := stateDirs(segment, now)
+	return err
+}
+
 // RemoveState deletes the watches, clicks and listener record of the
 // profile whose credential segment is segment (`slck profiles remove`):
 // profiles/<segment>/ in slck's data directory, and the legacy watches/
 // when it belongs to segment. State that is already gone is success. It
-// refuses, changing nothing, while that profile's listener is connected.
+// checks again as CheckRemovable does, and refuses, changing nothing, while
+// that profile's listener runs.
 func RemoveState(segment string, now time.Time) error {
-	sub, err := storeDir(segment)
+	base, dirs, err := stateDirs(segment, now)
 	if err != nil {
 		return err
 	}
-	base, err := statedir.Data{Tool: "slck"}.DataDir()
-	if err != nil {
-		return err
-	}
-	var dirs []string
-	if have, err := exists(filepath.Join(base, sub)); err != nil {
-		return err
-	} else if have {
-		dirs = append(dirs, filepath.Join(base, sub))
-	}
+	sub, _ := storeDir(segment)
 	legacy := filepath.Join(base, legacyDir)
-	if owned, err := ownedBy(legacy, segment); err != nil {
-		return err
-	} else if owned {
-		dirs = append(dirs, legacy)
-	}
-	for _, d := range dirs {
-		var l Listener
-		err := readJSON(filepath.Join(d, listenerFile), &l)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		running, err := listenerHeld(d)
-		if err != nil {
-			return err
-		}
-		if running || l.Live(now) {
-			return fmt.Errorf("profile's watch listener is running (pid %d); stop `slck --profile <name> watch listen` first", l.PID)
-		}
-	}
 	if len(dirs) > 0 && dirs[len(dirs)-1] == legacy {
 		if err := os.RemoveAll(legacy); err != nil {
 			return fmt.Errorf("removing %s: %w", legacy, err)
@@ -242,6 +224,46 @@ func RemoveState(segment string, now time.Time) error {
 		return fmt.Errorf("removing %s: %w", profileDir, err)
 	}
 	return nil
+}
+
+// stateDirs returns slck's data directory and segment's existing state
+// directories (its own, then the legacy one when it owns it), or an error
+// when its listener runs.
+func stateDirs(segment string, now time.Time) (base string, dirs []string, err error) {
+	sub, err := storeDir(segment)
+	if err != nil {
+		return "", nil, err
+	}
+	base, err = statedir.Data{Tool: "slck"}.DataDir()
+	if err != nil {
+		return "", nil, err
+	}
+	if have, err := exists(filepath.Join(base, sub)); err != nil {
+		return "", nil, err
+	} else if have {
+		dirs = append(dirs, filepath.Join(base, sub))
+	}
+	legacy := filepath.Join(base, legacyDir)
+	if owned, err := ownedBy(legacy, segment); err != nil {
+		return "", nil, err
+	} else if owned {
+		dirs = append(dirs, legacy)
+	}
+	for _, d := range dirs {
+		var l Listener
+		err := readJSON(filepath.Join(d, listenerFile), &l)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", nil, err
+		}
+		running, err := listenerHeld(d)
+		if err != nil {
+			return "", nil, err
+		}
+		if running || l.Live(now) {
+			return "", nil, fmt.Errorf("profile's watch listener is running (pid %d); stop `slck --profile <name> watch listen` first", l.PID)
+		}
+	}
+	return base, dirs, nil
 }
 
 const ownerFile = "owner.json"

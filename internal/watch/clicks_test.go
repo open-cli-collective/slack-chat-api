@@ -334,6 +334,11 @@ func TestRemoveState_RefusesARunningListenerWithAStaleHeartbeat(t *testing.T) {
 	_, err = work.HoldListener()
 	require.Error(t, err, "a second listener on the store")
 
+	err = CheckRemovable("work", now)
+	require.Error(t, err, "CheckRemovable with the listener running")
+	_, err = os.Stat(work.dir)
+	require.NoError(t, err, "CheckRemovable changed something")
+
 	err = RemoveState("work", now)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), fmt.Sprintf("pid %d", os.Getpid()))
@@ -341,6 +346,9 @@ func TestRemoveState_RefusesARunningListenerWithAStaleHeartbeat(t *testing.T) {
 	require.NoError(t, err, "a refused remove deleted the store")
 
 	release()
+	require.NoError(t, CheckRemovable("work", now))
+	_, err = os.Stat(work.dir)
+	require.NoError(t, err, "CheckRemovable deleted the store")
 	require.NoError(t, RemoveState("work", now))
 	_, err = os.Stat(work.dir)
 	assert.True(t, os.IsNotExist(err), "store kept after the listener stopped: %v", err)

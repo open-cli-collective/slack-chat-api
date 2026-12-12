@@ -121,13 +121,17 @@ set-credential`, using stdin or `--from-env` style inputs.
   `config.yml.lock` (`internal/filelock`) across load, edit and save, and
   gives up after 10 s rather than wait on a stopped holder. An edit callback
   only changes the config: keyring and other file work stays outside it.
-- `profiles remove` deletes the profile's watch state (`watch.RemoveState`,
-  refused while its listener runs), then its credentials
-  (`keychain.DeleteBundle(cfg, segment)`), without the config lock, then its
-  entry under `config.Edit`, refusing if the profile changed meanwhile. Each
-  step treats what is gone as done.
+- `profiles remove` checks first that the profile's listener is not running
+  (`watch.CheckRemovable`, which changes nothing), then deletes its
+  credentials (`keychain.DeleteBundle(cfg, segment)`), then its watch state
+  (`watch.RemoveState`, which checks again), all without the config lock,
+  then its entry under `config.Edit` with `Config.RemoveIfSegment`. That
+  drops the entry only if it still keeps its credentials under the deleted
+  segment: a profile removed meanwhile is done, and one renamed or
+  re-pointed meanwhile is an error. A failed credential delete leaves the
+  profile whole. Each step treats what is gone as done.
 - `watch listen` holds `meta/listener.lock` in its store for its whole run
-  (`Store.HoldListener`), connected or not. `RemoveState` treats a held lock,
+  (`Store.HoldListener`), connected or not. `CheckRemovable` and `RemoveState` treat a held lock,
   or a heartbeat under `LiveWithin`, as a running listener; a second listener
   is refused.
 - `--profile` accepts only configured profiles. A profile that exists only as

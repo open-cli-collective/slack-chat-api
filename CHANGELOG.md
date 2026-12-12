@@ -14,7 +14,7 @@
 - cli-common v0.7.1: on macOS a Keychain secret is read through `/usr/bin/security`, so its grant survives slck upgrades. Each existing item asks once (choose Always Allow for `security`). `auth key` now answers for that read: its quiet check reads the item's access control for `/usr/bin/security`, and a read the check judged silent that is refused or does not answer within 10 s reports `needs_dialog` (exit 3).
 
 ### Added
-- `slck profiles list|add|rename|remove` (`list --json` prints profile-list/v1). `remove` also deletes the profile's watch state, and refuses while its listener runs. Writers of `config.yml` take a lock (`config.yml.lock`) only while they read and write it, and fail after 10 s instead of waiting on another slck. A second `watch listen` for a profile is refused. An unknown `profiles` subcommand (the retired `profiles use`) exits 2. A rename records `credential_profile` so keychain items keep their names; a release before 4.0 does not read it, so rename a profile back to its segment before downgrading.
+- `slck profiles list|add|rename|remove` (`list --json` prints profile-list/v1). `remove` is refused while the profile's listener runs; otherwise it deletes the credentials, then the watch state, then the entry, so a failed credential delete leaves the profile whole. Writers of `config.yml` take a lock (`config.yml.lock`) only while they read and write it, and fail after 10 s instead of waiting on another slck. A second `watch listen` for a profile is refused. An unknown `profiles` subcommand (the retired `profiles use`) exits 2. A rename records `credential_profile` so keychain items keep their names; a release before 4.0 does not read it, so rename a profile back to its segment before downgrading.
 
 ## [3.2.0]
 

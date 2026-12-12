@@ -246,7 +246,6 @@ static int slck_default_locked(void) {
 import "C"
 
 import (
-	"fmt"
 	"sync"
 	"unsafe"
 )
@@ -292,23 +291,12 @@ func (k *keychainItem) inspect() (int, itemAccess) {
 }
 
 func (k *keychainItem) GetQuiet() (QuietRead, error) {
+	locked := func() bool { return C.slck_default_locked() != 0 }
 	status, access := k.inspect()
-	switch {
-	case status == errSecItemNotFound:
-		// A locked keychain that macOS does not describe is not one a write
-		// can be promised in.
-		if C.slck_default_locked() != 0 {
-			return QuietRead{Outcome: QuietAbsentLocked}, nil
-		}
-		return QuietRead{Outcome: QuietAbsent}, nil
-	case isRefusal(status):
-		return QuietRead{Outcome: QuietNeedsPerson}, nil
-	case status != 0:
-		return QuietRead{}, fmt.Errorf("reading the keychain item's access: OSStatus %d", status)
-	case !access.SecurityReadsSilently():
-		return QuietRead{Outcome: QuietNeedsPerson}, nil
+	if q, done := quietFromInspection(status, access, locked); done {
+		return q, nil
 	}
-	return readAfterPrediction(k.GetAsking, QuietReadTimeout, func() bool { return C.slck_default_locked() != 0 })
+	return readAfterPrediction(k.GetAsking, QuietReadTimeout, locked)
 }
 
 func (k *keychainItem) GetAsking() (AskedRead, error) { return readThroughStore(k.store, k.key) }

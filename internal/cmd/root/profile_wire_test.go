@@ -294,6 +294,41 @@ func TestProfilesLifecycle(t *testing.T) {
 	assert.Equal(t, 2, code, "removing an unknown profile")
 }
 
+// A credential delete that fails (a locked keychain, a denied dialog)
+// leaves the profile whole: its watch state, its credentials and its entry.
+func TestProfilesRemoveKeepsEverythingWhenTheCredentialDeleteFails(t *testing.T) {
+	testutil.Setup(t)
+	testprofile.Add(t, "work")
+	st, err := testprofile.Open(t, "work")
+	require.NoError(t, err)
+	require.NoError(t, st.SetBotToken("xoxb-kept-1234"))
+	_ = st.Close()
+	_, stderr, code := run(t, "--profile", "work", "watch", "list")
+	require.Equal(t, 0, code, stderr)
+	base, err := statedir.Data{Tool: "slck"}.DataDir()
+	require.NoError(t, err)
+	watches := filepath.Join(base, "profiles", "work", "watches")
+	_, err = os.Stat(watches)
+	require.NoError(t, err)
+
+	prior := deleteBundle
+	deleteBundle = func(*appconfig.Config, string) ([]string, error) {
+		return nil, errors.New("the keychain is locked")
+	}
+	t.Cleanup(func() { deleteBundle = prior })
+
+	_, stderr, code = run(t, "profiles", "remove", "work", "--force")
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "the keychain is locked")
+	_, err = os.Stat(watches)
+	assert.NoError(t, err, "the watch state was deleted before the credentials")
+	out, _, _ := run(t, "profiles", "list")
+	assert.Equal(t, "work\n", out)
+	out, stderr, code = run(t, "--profile", "work", "config", "show")
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, out, "bot_token:      present")
+}
+
 // launchd runs `slck --profile <name> watch listen`; that form, and every
 // watch command, keeps the profile's state under profiles/<segment>/watches.
 func TestWatchKeepsEachProfilesStateApart(t *testing.T) {
