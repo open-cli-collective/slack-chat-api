@@ -4,6 +4,7 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -73,12 +74,23 @@ Allow.
 
 Outcomes: read, absent, needs_dialog, refused, no_answer, failed.
 Exit codes: 0 when the token was read or none is stored; 3 when a person is
-needed (needs_dialog, refused, no_answer); 1 when the keychain failed; 2 on a
-usage error.`,
+needed (needs_dialog, refused, no_answer); 1 when the keychain failed or the
+configuration could not be read; 2 on a usage error.`,
 		Example: `  slck auth key
   slck --profile ops auth key --no-dialog --json
   slck --as-user auth key --wait 60`,
-		Args: cobra.NoArgs,
+		// A stray argument is a usage error (exit 2), with the error document
+		// in JSON mode, like every other usage error here.
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return nil
+			}
+			cmdutil.Quiet(cmd)
+			return exitError(fail(&authkey.Failure{
+				Code: authkey.CodeUsage,
+				Base: fmt.Sprintf("unexpected argument '%s': `auth key` takes none", args[0]),
+			}, opts.json, cmd.OutOrStdout(), cmd.ErrOrStderr()))
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)
 			if open == nil {
@@ -112,7 +124,7 @@ func (e exitError) Silent() bool  { return true }
 
 func runKey(opts *keyOptions, waitSet bool, open opener, stdout, stderr io.Writer) int {
 	usage := func(message string) int {
-		return fail(&authkey.Failure{Code: "usage", Base: message}, opts.json, stdout, stderr)
+		return fail(&authkey.Failure{Code: authkey.CodeUsage, Base: message}, opts.json, stdout, stderr)
 	}
 	if waitSet && opts.wait < 1 {
 		return usage(fmt.Sprintf("invalid value '%d' for '--wait <SECONDS>': must be at least 1", opts.wait))
@@ -127,7 +139,7 @@ func runKey(opts *keyOptions, waitSet bool, open opener, stdout, stderr io.Write
 	}
 	r, closeStore, err := open(key)
 	if err != nil {
-		return fail(&authkey.Failure{Code: "other", Base: err.Error()}, opts.json, stdout, stderr)
+		return fail(&authkey.Failure{Code: authkey.CodeOther, Base: err.Error()}, opts.json, stdout, stderr)
 	}
 	defer closeStore()
 
@@ -135,11 +147,12 @@ func runKey(opts *keyOptions, waitSet bool, open opener, stdout, stderr io.Write
 		NoDialog: opts.noDialog,
 		Wait:     time.Duration(opts.wait) * time.Second,
 	}, codesign.RunningBinary())
-	if f, ok := err.(*authkey.Failure); ok {
+	var f *authkey.Failure
+	if errors.As(err, &f) {
 		return fail(f, opts.json, stdout, stderr)
 	}
 	if err != nil {
-		return fail(&authkey.Failure{Code: "other", Base: err.Error()}, opts.json, stdout, stderr)
+		return fail(&authkey.Failure{Code: authkey.CodeOther, Base: err.Error()}, opts.json, stdout, stderr)
 	}
 
 	if opts.json {

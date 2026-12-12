@@ -26,9 +26,11 @@ make install    # install to /usr/local/bin
 slack-chat-api/
 ├── cmd/slck/main.go
 ├── internal/
+│   ├── authkey/    # auth-key/v1 document and check logic (`auth key`)
 │   ├── cmd/        # Cobra command implementations
 │   ├── client/     # Slack API client wrapper
-│   ├── keychain/   # cli-common credstore adapter
+│   ├── codesign/   # the running binary's code signature (macOS)
+│   ├── keychain/   # cli-common credstore adapter, and the quiet item reader
 │   ├── output/     # text/table rendering helpers
 │   ├── render/     # message lines shared by messages and watch
 │   ├── watch/      # watch store, event application, Socket Mode listener
@@ -196,6 +198,15 @@ switch back on under each other. Any other backend cannot be read quietly
 `--no-dialog` there is a usage error. `internal/codesign` reports the running
 binary's signature for the document. Tests drive fakes of `ItemReader` and
 the file backend; nothing reads the real keychain.
+
+The native read is a deliberate local fork of credstore's Keychain read, and
+holds only while the two read the same way: the answer is about the read slck
+makes. cli-common v0.4.1's Keychain backend reads in process through
+byteness/keyring, as the fork does. Later credstore versions read through
+`/usr/bin/security` (`keychainStableReadBackend`), whose grant the fork would
+not see. `TestItemReaderMatchesCredstoresReadPath` pins the cli-common
+version, so a bump fails until the fork is checked against the new read path
+(and changed, or replaced by a quiet read in credstore itself).
 
 ## Dependencies
 

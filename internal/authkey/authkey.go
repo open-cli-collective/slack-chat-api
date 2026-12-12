@@ -77,12 +77,25 @@ const (
 	GrantOnce Grant = "once"
 )
 
+// Code is the error class of a Failure, the family error contract's
+// `error.code`. Only these four are used.
+type Code string
+
+const (
+	// CodeAuth: a person is needed (exit 3).
+	CodeAuth Code = "auth"
+	// CodeKeychain: the keychain failed (exit 1).
+	CodeKeychain Code = "keychain"
+	// CodeUsage: a usage error, before anything was read (exit 2).
+	CodeUsage Code = "usage"
+	// CodeOther: anything else, such as an unreadable config.yml (exit 1).
+	CodeOther Code = "other"
+)
+
 // Failure is why the command fails, in the family error contract: the
 // `error` object of the JSON document, and the exit code.
 type Failure struct {
-	// Code is the error class: "auth" (exit 3), "keychain" (exit 1) or
-	// "usage" (exit 2).
-	Code   string `json:"code"`
+	Code   Code   `json:"code"`
 	Base   string `json:"-"`
 	Reason string `json:"reason,omitempty"`
 	Remedy string `json:"remedy,omitempty"`
@@ -99,9 +112,9 @@ func (f *Failure) Error() string {
 // ExitCode is the process exit status the failure ends with.
 func (f *Failure) ExitCode() int {
 	switch f.Code {
-	case "auth":
+	case CodeAuth:
 		return 3
-	case "usage":
+	case CodeUsage:
 		return 2
 	}
 	return 1
@@ -109,7 +122,7 @@ func (f *Failure) ExitCode() int {
 
 // JSONObject is the error object: code, message, reason, remedy.
 func (f *Failure) JSONObject() map[string]string {
-	o := map[string]string{"code": f.Code, "message": f.Error()}
+	o := map[string]string{"code": string(f.Code), "message": f.Error()}
 	if f.Reason != "" {
 		o["reason"] = f.Reason
 	}
@@ -192,7 +205,7 @@ func (c *Check) Text() string {
 // ErrNoDialogUnsupported is the usage error for --no-dialog on a store that
 // cannot be read without possibly asking. Nothing was read.
 var ErrNoDialogUnsupported = &Failure{
-	Code: "usage",
+	Code: CodeUsage,
 	Base: "--no-dialog needs a keychain that can be read without possibly asking; this one cannot",
 }
 
@@ -258,7 +271,7 @@ func CheckItem(r keychain.ItemReader, args Args, signing *codesign.Signing) (*Ch
 		failure = unread(fmt.Sprintf("nobody answered the keychain's dialog within %d s", int(args.Wait.Seconds())),
 			"run this again at the screen and choose Always Allow")
 	case OutcomeFailed:
-		failure = &Failure{Code: "keychain", Base: "keychain error: " + e.err.Error()}
+		failure = &Failure{Code: CodeKeychain, Base: "keychain error: " + e.err.Error()}
 	}
 
 	read := e.outcome == OutcomeRead
@@ -322,5 +335,5 @@ func ask(r keychain.ItemReader, wait time.Duration) end {
 }
 
 func unread(message, remedy string) *Failure {
-	return &Failure{Code: "auth", Base: message, Reason: "credential_unreadable", Remedy: remedy}
+	return &Failure{Code: CodeAuth, Base: message, Reason: "credential_unreadable", Remedy: remedy}
 }

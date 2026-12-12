@@ -18,6 +18,7 @@ import (
 
 	"github.com/open-cli-collective/cli-common/credstore"
 
+	authcmd "github.com/open-cli-collective/slack-chat-api/internal/cmd/auth"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/channels"
 	cfgcmd "github.com/open-cli-collective/slack-chat-api/internal/cmd/config"
 	initcmd "github.com/open-cli-collective/slack-chat-api/internal/cmd/initcmd"
@@ -95,8 +96,9 @@ func TestNoLeak_ConfigShowText(t *testing.T) {
 	assertNoLeak(t, "config show", out)
 }
 
-// TestNoLeak_ConfigShowJSON exercises the §2 carve-out: `slck config show
-// --json` is the only JSON surface in slck after #173. Drives the real
+// TestNoLeak_ConfigShowJSON exercises the §2 carve-out `slck config show
+// --json`, one of slck's two JSON surfaces after #173 (the other is
+// `auth key --json`, TestNoLeak_AuthKey). Drives the real
 // command with the local --json flag.
 func TestNoLeak_ConfigShowJSON(t *testing.T) {
 	testutil.Setup(t)
@@ -152,14 +154,34 @@ func TestNoLeak_ConfigTest(t *testing.T) {
 	assertNoLeak(t, "config test", captureAll(t, "", func() { _ = c.Execute() }))
 }
 
+// TestNoLeak_AuthKey reads the canary token through `slck auth key`, the
+// real store (the file backend, which reads it through credstore), in text
+// and JSON: the read succeeds and the token appears nowhere.
+func TestNoLeak_AuthKey(t *testing.T) {
+	for _, args := range [][]string{{"key"}, {"key", "--json"}} {
+		testutil.Setup(t)
+		seed(t)
+		c := authcmd.NewCmd()
+		c.SetArgs(args)
+		out := captureAll(t, "", func() {
+			c.SetOut(os.Stdout)
+			c.SetErr(os.Stderr)
+			_ = c.Execute()
+		})
+		require.Contains(t, out, "default/bot_token")
+		require.NotContains(t, out, "error")
+		assertNoLeak(t, "auth "+strings.Join(args, " "), out)
+	}
+}
+
 // Representative API command classes: with the canary token in the keyring
 // and no reachable Slack (hermetic), they take their error path. The token
 // travels only in the Authorization header — assert it never reaches any
 // output channel (incl. error/verbose output).
 func TestNoLeak_APICommandClasses(t *testing.T) {
-	// #173 removed slck's resource-side JSON output; the only JSON surface
-	// is config show --json (covered by TestNoLeak_ConfigShowJSON). No
-	// json toggle here.
+	// #173 removed slck's resource-side JSON output; the JSON surfaces are
+	// config show --json and auth key --json (covered by
+	// TestNoLeak_ConfigShowJSON and TestNoLeak_AuthKey). No json toggle here.
 	cases := []struct {
 		name string
 		cmd  func() *cobra.Command

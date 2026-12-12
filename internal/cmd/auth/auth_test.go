@@ -139,3 +139,28 @@ func TestKeyNoDialogOnAStoreThatCannotSayIsAUsageError(t *testing.T) {
 		t.Fatalf("doc: %s (%v)", out, err)
 	}
 }
+
+func TestKeyAStrayArgumentIsAUsageError(t *testing.T) {
+	client.ResetTokenMode()
+	var key string
+	out, errOut, code := run(t, opened(keychain.QuietFound, &key), "--json", "extra")
+	if code != 2 || key != "" || !strings.HasPrefix(errOut, "error: ") {
+		t.Fatalf("code=%d key=%q stderr=%q", code, key, errOut)
+	}
+	var doc map[string]map[string]any
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc["error"]["code"] != "usage" {
+		t.Fatalf("doc: %s (%v)", out, err)
+	}
+}
+
+func TestKeyAStoreThatCannotOpenIsCodeOther(t *testing.T) {
+	client.ResetTokenMode()
+	broken := func(string) (keychain.ItemReader, func(), error) {
+		return nil, nil, errors.New("invalid credential_ref")
+	}
+	out, _, code := run(t, broken, "--json")
+	var doc map[string]map[string]any
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc["error"]["code"] != "other" || code != 1 {
+		t.Fatalf("code=%d doc: %s (%v)", code, out, err)
+	}
+}
