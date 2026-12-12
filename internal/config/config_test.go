@@ -8,11 +8,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-cli-collective/cli-common/credstore"
 	"github.com/open-cli-collective/cli-common/profile"
 	"github.com/open-cli-collective/cli-common/statedirtest"
 	"gopkg.in/yaml.v3"
+
+	"github.com/open-cli-collective/slack-chat-api/internal/filelock"
 )
 
 func hermeticConfig(t *testing.T) string {
@@ -205,6 +208,32 @@ func TestEdit_ConcurrentWritersKeepEveryChange(t *testing.T) {
 	}
 	if got := cfg.ProfileNames(); len(got) != n {
 		t.Fatalf("%d profiles kept of %d: %v", len(got), n, got)
+	}
+}
+
+// An edit that cannot get the lock in time fails, naming the holder,
+// instead of waiting for a stopped or stuck slck forever.
+func TestEdit_GivesUpOnAHeldLock(t *testing.T) {
+	hermeticConfig(t)
+	dir, err := dirEnsured()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := filelock.Lock(filepath.Join(dir, lockFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	prior := editLockWait
+	editLockWait = 50 * time.Millisecond
+	t.Cleanup(func() { editLockWait = prior })
+
+	err = Edit(func(c *Config) error { return c.Profiles.Add("work") })
+	if err == nil || !strings.Contains(err.Error(), "another slck process") {
+		t.Fatalf("Edit under a held lock: %v, want the busy error", err)
+	}
+	if path, _ := Path(); fileExists(path) {
+		t.Fatal("config.yml written without the lock")
 	}
 }
 

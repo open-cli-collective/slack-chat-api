@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/open-cli-collective/cli-common/credstore"
 	"github.com/open-cli-collective/cli-common/profile"
@@ -319,17 +320,28 @@ func loadFromNewDir(newDir string) (*Config, error) {
 // lockFileName serializes config.yml's writers across processes.
 const lockFileName = "config.yml.lock"
 
+// editLockWait bounds how long Edit waits for another slck's edit. An edit
+// holds the lock only to read, change and write config.yml, so a holder
+// past this is stopped or stuck, and a script gets an error, not a hang.
+var editLockWait = 10 * time.Second
+
 // Edit loads config.yml, applies edit and saves it, holding an exclusive
 // lock on config.yml.lock in the config directory for the whole
 // read-modify-write, so two slck processes editing profiles at once (an agent
 // adding several) never lose each other's change. A failed edit saves
-// nothing. Every writer of config.yml goes through Edit.
+// nothing. Every writer of config.yml goes through Edit. edit must only
+// change cfg: keyring, network and other file work belongs outside it. Edit
+// waits at most editLockWait for another holder.
 func Edit(edit func(*Config) error) error {
 	dir, err := dirEnsured()
 	if err != nil {
 		return fmt.Errorf("create config dir: %w", err)
 	}
-	unlock, err := filelock.Lock(filepath.Join(dir, lockFileName))
+	lockPath := filepath.Join(dir, lockFileName)
+	unlock, err := filelock.LockWithin(lockPath, editLockWait)
+	if errors.Is(err, filelock.ErrBusy) {
+		return fmt.Errorf("config.yml is being changed by another %s process, which has held %s for over %s; try again when it finishes", Bin, lockPath, editLockWait)
+	}
 	if err != nil {
 		return fmt.Errorf("locking config.yml: %w", err)
 	}

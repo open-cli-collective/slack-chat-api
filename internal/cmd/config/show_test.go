@@ -20,10 +20,10 @@ import (
 func TestRunShow_ReportsKeyringBackendSelector(t *testing.T) {
 	testutil.Setup(t)
 	testprofile.Use(t, "default")
-	cfg, err := appconfig.LoadForRuntime()
-	require.NoError(t, err)
-	cfg.Keyring.Backend = "file"
-	require.NoError(t, cfg.Save())
+	require.NoError(t, appconfig.Edit(func(cfg *appconfig.Config) error {
+		cfg.Keyring.Backend = "file"
+		return nil
+	}))
 
 	// Text output
 	out, err := captureOutput(t, func() error { return runShow(&showOptions{}) })
@@ -94,10 +94,10 @@ func TestRunShow_JSONFlagOverridesGlobalOutput(t *testing.T) {
 func TestRunShow_Profile(t *testing.T) {
 	testutil.Setup(t)
 	testprofile.Add(t, "home")
-	cfg, err := appconfig.LoadForRuntime()
-	require.NoError(t, err)
-	cfg.Profiles["home"] = appconfig.Profile{Workspace: "T0DEFAULT"}
-	require.NoError(t, cfg.Save())
+	require.NoError(t, appconfig.Edit(func(cfg *appconfig.Config) error {
+		cfg.Profiles["home"] = appconfig.Profile{Workspace: "T0DEFAULT"}
+		return nil
+	}))
 	testprofile.Use(t, "ci")
 
 	out, err := captureOutput(t, func() error { return runShow(&showOptions{}) })

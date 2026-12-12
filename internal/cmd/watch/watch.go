@@ -374,6 +374,11 @@ func runListen(ctx context.Context, store *watch.Store, app, user *client.Client
 	if l, err := store.Listener(); err == nil && l.Live(time.Now()) && l.PID != os.Getpid() {
 		return fmt.Errorf("a listener is already %s", l.Describe(time.Now()))
 	}
+	release, err := store.HoldListener()
+	if err != nil {
+		return err
+	}
+	defer release()
 	syncer := watch.NewSyncer(ctx, store, user, renderer(user), time.Now, os.Getpid(), logf)
 	defer syncer.Close()
 	// apps.connections.open is one short request under the client's 30s

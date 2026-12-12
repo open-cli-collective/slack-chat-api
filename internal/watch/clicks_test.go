@@ -319,6 +319,33 @@ func TestRemoveState(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "the profile's legacy store was kept: %v", err)
 }
 
+// A listener that is running but reconnecting (its heartbeat stale) still
+// holds its lock, so RemoveState refuses; a second listener is refused too.
+func TestRemoveState_RefusesARunningListenerWithAStaleHeartbeat(t *testing.T) {
+	statedirtest.Hermetic(t)
+	now := time.Unix(1790000000, 0)
+	work, err := Open("work")
+	require.NoError(t, err)
+	require.NoError(t, writeJSON(filepath.Join(work.dir, listenerFile),
+		Listener{PID: os.Getpid(), LastOK: now.Add(-10 * LiveWithin)}))
+	release, err := work.HoldListener()
+	require.NoError(t, err)
+
+	_, err = work.HoldListener()
+	require.Error(t, err, "a second listener on the store")
+
+	err = RemoveState("work", now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), fmt.Sprintf("pid %d", os.Getpid()))
+	_, err = os.Stat(work.dir)
+	require.NoError(t, err, "a refused remove deleted the store")
+
+	release()
+	require.NoError(t, RemoveState("work", now))
+	_, err = os.Stat(work.dir)
+	assert.True(t, os.IsNotExist(err), "store kept after the listener stopped: %v", err)
+}
+
 // An unreadable legacy owner file is an error, not a fresh start that would
 // abandon the old store.
 func TestOpen_UnreadableLegacyOwnerIsAnError(t *testing.T) {

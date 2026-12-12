@@ -11,25 +11,22 @@ import (
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 )
 
-// Add records names in config.yml's profiles.
+// Add records names in config.yml's profiles through config.Edit, the
+// path every config.yml writer takes.
 func Add(t *testing.T, names ...string) {
 	t.Helper()
-	cfg, err := appconfig.LoadForRuntime()
+	err := appconfig.Edit(func(cfg *appconfig.Config) error {
+		for _, n := range names {
+			if _, ok := cfg.Profiles[n]; ok {
+				continue
+			}
+			if err := cfg.Profiles.Add(n); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Profiles == nil {
-		cfg.Profiles = appconfig.Profiles{}
-	}
-	for _, n := range names {
-		if _, ok := cfg.Profiles[n]; ok {
-			continue
-		}
-		if err := cfg.Profiles.Add(n); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
 }

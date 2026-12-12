@@ -204,3 +204,15 @@ func TestThreadClient_ReadsWithTheBotWhenTheBundleHasNoUserToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, c)
 }
+
+// A second listener on a store whose listener is reconnecting (heartbeat
+// stale, lock held) is refused before it connects.
+func TestListen_RefusesASecondListener(t *testing.T) {
+	s, _ := storeWith(t, false)
+	release, err := s.HoldListener()
+	require.NoError(t, err)
+	defer release()
+	err = runListen(context.Background(), s, nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "another `watch listen` is running")
+}

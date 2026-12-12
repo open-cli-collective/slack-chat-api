@@ -451,11 +451,13 @@ keyring, `slack-chat-api/<name>`, holding its own `bot_token`, `user_token`,
 `app_config_token` and `app_token`. A renamed profile records the old name as
 `credential_profile`, so its keychain items keep their names and macOS asks for
 no new grant. `profiles remove` deletes the profile's watch state (refused
-while its `watch listen` is connected), then its credentials, then its entry;
-anything already gone counts as deleted, so a remove that stopped part way
-finishes when run again. Commands that change `config.yml` (`profiles`,
-`init`) hold a lock on `config.yml.lock` beside it, so several run at once lose
-nothing. A profile name uses letters, digits, `_` and `-`.
+while its `watch listen` runs, connected or reconnecting), then its
+credentials, then its entry; anything already gone counts as deleted, so a
+remove that stopped part way finishes when run again. Commands that change
+`config.yml` (`profiles`, `init`) hold a lock on `config.yml.lock` beside it
+only while they read and write the file, so several run at once lose nothing.
+One that cannot get the lock within 10 s fails instead of waiting. A second
+`watch listen` for the same profile is refused. A profile name uses letters, digits, `_` and `-`.
 
 `--profile` accepts only profiles in `config.yml`; slck never reads the keyring
 to find them. A profile whose credentials are already in the keyring but which
@@ -1113,7 +1115,7 @@ The `delete-token` command accepts a `--type` flag:
 says whether macOS had to ask. It is the first command to run after an install
 or `brew upgrade`: a new build may need someone to answer the keychain's dialog
 once. It reads the bot token, or the user token with `--as-user`, of the
-configured credentials or `--profile`'s, and never prints the token.
+profile `--profile` names, and never prints the token.
 
 ```bash
 # At the screen after an upgrade: answer the dialog with Always Allow
@@ -1138,10 +1140,12 @@ slck --profile release auth key --no-dialog --json
 Exit codes: 0 when the token was read or none is stored, 3 when a person is
 needed (`needs_dialog`, `refused`, `no_answer`, with an `error` object), 1 when
 the keychain failed or the configuration could not be read, 2 on a usage error. `--wait <SECONDS>` bounds how long the
-read waits for the dialog. `--no-dialog` turns the keychain's user interaction
-off for the read (`SecKeychainSetUserInteractionAllowed`), so macOS refuses in
-milliseconds instead of asking; on a store other than the macOS Keychain or
-Windows Credential Manager it is a usage error. The document is the family
+read waits for the dialog. `--no-dialog` reads the item's access control without
+reading the secret. It reads the token only when `/usr/bin/security` is trusted
+to read it silently, and it reports `needs_dialog` (exit 3) when it is not, or
+when the read is refused or has not answered within 10 s. Windows Credential
+Manager never asks, so there `--no-dialog` reads normally; on any other store
+it is a usage error. The document is the family
 CLIs' `auth key` contract.
 
 ### Output Formats

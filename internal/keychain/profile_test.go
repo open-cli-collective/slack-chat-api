@@ -15,22 +15,18 @@ import (
 // does.
 func addProfiles(t *testing.T, names ...string) {
 	t.Helper()
-	cfg, err := appconfig.LoadForRuntime()
+	err := appconfig.Edit(func(cfg *appconfig.Config) error {
+		for _, n := range names {
+			if _, ok := cfg.Profiles[n]; ok {
+				continue
+			}
+			if err := cfg.Profiles.Add(n); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Profiles == nil {
-		cfg.Profiles = appconfig.Profiles{}
-	}
-	for _, n := range names {
-		if _, ok := cfg.Profiles[n]; ok {
-			continue
-		}
-		if err := cfg.Profiles.Add(n); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -126,14 +122,10 @@ func TestRenamedProfileKeepsItsSegment(t *testing.T) {
 	}
 	_ = st.Close()
 
-	cfg, err := appconfig.LoadForRuntime()
+	err = appconfig.Edit(func(cfg *appconfig.Config) error {
+		return cfg.Profiles.Rename("default", "work", "slck")
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Profiles.Rename("default", "work", "slck"); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
 	useProfile(t, "work")

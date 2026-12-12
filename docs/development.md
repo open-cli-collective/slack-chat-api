@@ -118,11 +118,18 @@ set-credential`, using stdin or `--from-env` style inputs.
   cannot become a profile is written back unchanged and warned about once
   (`Config.Unadopted`).
 - Every writer of `config.yml` goes through `config.Edit`, which holds
-  `config.yml.lock` (`internal/filelock`) across load, edit and save.
+  `config.yml.lock` (`internal/filelock`) across load, edit and save, and
+  gives up after 10 s rather than wait on a stopped holder. An edit callback
+  only changes the config: keyring and other file work stays outside it.
 - `profiles remove` deletes the profile's watch state (`watch.RemoveState`,
-  refused while its listener is connected), then its credentials
-  (`keychain.DeleteBundle(cfg, segment)`, with the config already loaded),
-  then its entry. Each step treats what is gone as done.
+  refused while its listener runs), then its credentials
+  (`keychain.DeleteBundle(cfg, segment)`), without the config lock, then its
+  entry under `config.Edit`, refusing if the profile changed meanwhile. Each
+  step treats what is gone as done.
+- `watch listen` holds `meta/listener.lock` in its store for its whole run
+  (`Store.HoldListener`), connected or not. `RemoveState` treats a held lock,
+  or a heartbeat under `LiveWithin`, as a running listener; a second listener
+  is refused.
 - `--profile` accepts only configured profiles. A profile that exists only as
   keyring items is registered with `slck profiles add <name>` (its items are
   used as they are); the unknown-profile error says so. slck never lists the
@@ -251,7 +258,7 @@ Tests drive fakes of `ItemReader`, the access decision and the file backend;
 nothing reads the real keychain.
 
 `TestItemReaderMatchesCredstoresReadPath` pins the cli-common version
-(v0.7.0), so a bump fails until credstore's Keychain get path is checked: if it
+(v0.7.1), so a bump fails until credstore's Keychain get path is checked: if it
 stops running `/usr/bin/security`, the access check must change with it (or be
 replaced by a quiet read in credstore itself).
 

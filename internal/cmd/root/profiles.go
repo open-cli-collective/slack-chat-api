@@ -89,17 +89,41 @@ func (profileHost) Rename(from, to string) error {
 // listener record; refused while its listener runs), then its credentials
 // under its credential segment, then its config entry. Each step treats
 // what is already gone as done, so a remove that failed part way finishes
-// when run again.
+// when run again. Only the last step holds config.yml's lock: deleting
+// credentials can wait on a keychain dialog, and other slck processes must
+// not wait on it to change config.yml.
 func (profileHost) Remove(name string) error {
+	cfg, err := appconfig.LoadForRuntime()
+	if err != nil {
+		return err
+	}
+	seg, err := cfg.Profiles.Segment(name, appconfig.Bin)
+	if err != nil {
+		return err
+	}
+	if err := watch.RemoveState(seg, time.Now()); err != nil {
+		return err
+	}
+	if _, err := keychain.DeleteBundle(cfg, seg); err != nil {
+		return err
+	}
 	return appconfig.Edit(func(cfg *appconfig.Config) error {
-		seg, err := cfg.Profiles.Remove(name, appconfig.Bin)
-		if err != nil {
-			return err
+		// Another slck may have changed the profiles since the load above.
+		changed := fmt.Errorf("profile %q was changed while it was being removed; "+
+			"its credentials under %s/%s are deleted; check `%s profiles list`",
+			name, appconfig.Service, seg, appconfig.Bin)
+		if _, ok := cfg.Profiles[name]; !ok {
+			for _, other := range cfg.ProfileNames() {
+				if s, _ := cfg.Profiles.Segment(other, appconfig.Bin); s == seg {
+					return changed // renamed meanwhile
+				}
+			}
+			return nil // removed meanwhile by another `profiles remove`
 		}
-		if err := watch.RemoveState(seg, time.Now()); err != nil {
-			return err
+		if now, _ := cfg.Profiles.Segment(name, appconfig.Bin); now != seg {
+			return changed
 		}
-		_, err = keychain.DeleteBundle(cfg, seg)
+		_, err := cfg.Profiles.Remove(name, appconfig.Bin)
 		return err
 	})
 }

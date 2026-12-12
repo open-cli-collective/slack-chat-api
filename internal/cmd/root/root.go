@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -202,10 +201,7 @@ func init() {
 	rootCmd.AddCommand(setcred.NewCmd())
 	rootCmd.AddCommand(watch.NewCmd())
 
-	// --profile, registered here so its help has no backquotes (pflag
-	// takes a backquoted word in a usage string for the flag's value name),
-	// then `profiles`, after the persistent flags above.
-	rootCmd.PersistentFlags().String(profile.FlagName, "", strings.ReplaceAll(profile.FlagUsage(), "`", "'"))
+	// --profile and `profiles`, after the persistent flags above.
 	quietTree(profilecmd.Attach(rootCmd, appconfig.Bin, profileHost{}))
 }
 

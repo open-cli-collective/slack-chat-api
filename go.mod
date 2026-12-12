@@ -7,7 +7,7 @@ toolchain go1.26.10
 require (
 	github.com/byteness/keyring v1.11.0
 	github.com/coder/websocket v1.8.14
-	github.com/open-cli-collective/cli-common v0.7.0
+	github.com/open-cli-collective/cli-common v0.7.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
 	github.com/stretchr/testify v1.11.1

@@ -150,10 +150,10 @@ func TestProfilesAddRegistersAKeyringOnlyProfile(t *testing.T) {
 	require.NoError(t, st.SetBotToken("xoxb-keyring-only-1234"))
 	_ = st.Close()
 	// Drop the config entry: the bundle is in the keyring only.
-	cfg, err := appconfig.LoadForRuntime()
-	require.NoError(t, err)
-	delete(cfg.Profiles, "home")
-	require.NoError(t, cfg.Save())
+	require.NoError(t, appconfig.Edit(func(cfg *appconfig.Config) error {
+		delete(cfg.Profiles, "home")
+		return nil
+	}))
 
 	_, _, code := run(t, "--profile", "home", "config", "show")
 	assert.Equal(t, 2, code)
@@ -200,6 +200,23 @@ func TestExemptCommandsRunWithoutProfile(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr, "has been removed")
 	assert.NotContains(t, stderr, "needs --profile")
+}
+
+// The retired `profiles use` (an unknown profiles subcommand) is a usage
+// error, exit 2, naming the profiles commands; it does not print help and
+// succeed. Bare `profiles` still prints help.
+func TestProfilesUnknownSubcommandExits2(t *testing.T) {
+	testutil.Setup(t)
+	testprofile.Add(t, "work")
+	out, stderr, code := run(t, "profiles", "use", "x")
+	assert.Equal(t, 2, code, stderr)
+	assert.Contains(t, stderr, `unknown command "use"`)
+	assert.Contains(t, stderr, "list, add, rename and remove")
+	assert.Empty(t, out)
+
+	out, stderr, code = run(t, "profiles")
+	assert.Equal(t, 0, code, stderr)
+	assert.Contains(t, out+stderr, "Usage:")
 }
 
 // profiles add, list (text and profile-list/v1), rename and remove. A rename

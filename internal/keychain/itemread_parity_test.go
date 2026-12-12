@@ -13,7 +13,7 @@ import (
 // (keychainStableReadBackend), so the quiet read asks the item's access
 // control whether /usr/bin/security may read it, and every read of the
 // secret goes through credstore itself.
-const itemReaderMatchesCredstore = "v0.7.0"
+const itemReaderMatchesCredstore = "v0.7.1"
 
 var (
 	requireCLICommon = regexp.MustCompile(`(?m)^\s*(?:require\s+)?github\.com/open-cli-collective/cli-common (\S+)\s*$`)

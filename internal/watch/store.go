@@ -224,7 +224,11 @@ func RemoveState(segment string, now time.Time) error {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		if l.Live(now) {
+		running, err := listenerHeld(d)
+		if err != nil {
+			return err
+		}
+		if running || l.Live(now) {
 			return fmt.Errorf("profile's watch listener is running (pid %d); stop `slck --profile <name> watch listen` first", l.PID)
 		}
 	}
@@ -406,6 +410,43 @@ func (s *Store) write(w *Watch) error {
 }
 
 const storeLock = ".lock"
+
+// listenerLock is held by a running listener for its whole life, connected
+// or not, so RemoveState sees a listener whose heartbeat has gone stale
+// while it reconnects.
+const listenerLock = "listener.lock"
+
+// HoldListener marks the store as having a running listener until release
+// is called (or the process exits). A second listener on the store is
+// refused.
+func (s *Store) HoldListener() (release func(), err error) {
+	release, err = filelock.TryLock(s.meta(listenerLock))
+	if errors.Is(err, filelock.ErrBusy) {
+		return nil, errors.New("another `watch listen` is running for this profile")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("locking the listener: %w", err)
+	}
+	return release, nil
+}
+
+// listenerHeld reports whether a listener holds the store in dir. It takes
+// the lock and lets it go at once: Windows cannot delete a file held open.
+func listenerHeld(dir string) (bool, error) {
+	path := filepath.Join(dir, metaDir, listenerLock)
+	if have, err := exists(path); err != nil || !have {
+		return false, err
+	}
+	release, err := filelock.TryLock(path)
+	if errors.Is(err, filelock.ErrBusy) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("checking the listener: %w", err)
+	}
+	release()
+	return false, nil
+}
 
 // withLock runs fn holding the store's lock file, which serializes writers
 // across processes: the listener, and add and remove from the CLI. Holders
