@@ -23,7 +23,7 @@ transport data from the CLI's text rendering.
 
 Renderer-derived fields do not belong in default JSON envelopes. If a command
 needs a structured diagnostic or control-plane response, it should use a local
-carve-out such as `slck config show --json`, not change resource command output
+carve-out such as `slck config show --json` or `slck auth key --json`, not change resource command output
 semantics.
 
 Practical consequences:

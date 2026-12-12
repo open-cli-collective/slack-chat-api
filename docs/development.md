@@ -26,9 +26,11 @@ make install    # install to /usr/local/bin
 slack-chat-api/
 ├── cmd/slck/main.go
 ├── internal/
+│   ├── authkey/    # auth-key/v1 document and check logic (`auth key`)
 │   ├── cmd/        # Cobra command implementations
 │   ├── client/     # Slack API client wrapper
-│   ├── keychain/   # cli-common credstore adapter
+│   ├── codesign/   # the running binary's code signature (macOS)
+│   ├── keychain/   # cli-common credstore adapter, and the quiet item reader
 │   ├── output/     # text/table rendering helpers
 │   ├── render/     # message lines shared by messages and watch
 │   ├── watch/      # watch store, event application, Socket Mode listener
@@ -50,7 +52,8 @@ slack-chat-api/
 ## Output Contract
 
 Resource and mutation-success commands emit text or table output. JSON is
-reserved for local control-plane carve-outs, currently `slck config show --json`,
+reserved for local control-plane carve-outs, currently `slck config show --json`
+and `slck auth key --json` (the family auth-key/v1 document),
 and for `slck apps get`, whose output is the app's manifest itself (the
 document `apps validate`, `diff`, `create` and `update` read back), not a
 rendering of it.
@@ -178,6 +181,32 @@ output and a watch's status keep each click's fields to one line without
 control characters, as the table output does. A bundle without a user token
 reads threads with its bot token; any other failure to read the user token
 (a locked keyring, a bad `credential_ref`) is returned, not passed over.
+
+## Keychain reads that never ask
+
+`slck auth key` (`internal/cmd/auth`, logic in `internal/authkey`) is a port
+of the family Rust CLIs' `pk-cli-auth` `key::check_item`: the same
+auth-key/v1 document, text block and exit codes. It reads one item through
+`keychain.Store.ItemReader`, never through the Store getters. On macOS with
+the Keychain backend (`itemread_darwin.go`, cgo) the reader makes the read
+byteness/keyring makes (`SecItemCopyMatching` over the default search list),
+once with `SecKeychainSetUserInteractionAllowed(false)` around it (a quiet
+read, refused in milliseconds where a dialog would be needed) and once
+allowed to ask. A process-wide mutex keeps two quiet reads from turning the
+switch back on under each other. Any other backend cannot be read quietly
+(Windows Credential Manager, which never asks, reads normally), so
+`--no-dialog` there is a usage error. `internal/codesign` reports the running
+binary's signature for the document. Tests drive fakes of `ItemReader` and
+the file backend; nothing reads the real keychain.
+
+The native read is a deliberate local fork of credstore's Keychain read, and
+holds only while the two read the same way: the answer is about the read slck
+makes. cli-common v0.4.1's Keychain backend reads in process through
+byteness/keyring, as the fork does. Later credstore versions read through
+`/usr/bin/security` (`keychainStableReadBackend`), whose grant the fork would
+not see. `TestItemReaderMatchesCredstoresReadPath` pins the cli-common
+version, so a bump fails until the fork is checked against the new read path
+(and changed, or replaced by a quiet read in credstore itself).
 
 ## Dependencies
 

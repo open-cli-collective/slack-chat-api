@@ -19,7 +19,7 @@ const (
 var (
 	// OutputFormat is the current output format (set by root command).
 	// Closed-set {text, table} after #173; JSON is reserved for local
-	// control-plane carve-outs (today only `config show --json`).
+	// control-plane carve-outs (today `config show --json` and `auth key --json`).
 	OutputFormat Format = FormatText
 
 	// NoColor disables colored output
@@ -272,7 +272,7 @@ func KeyValue(key string, value interface{}) {
 
 // ValidFormats returns the list of valid output formats for flag validation.
 // Closed-set {text, table} per #173; JSON is reserved for local control-plane
-// carve-outs (today only `config show --json`).
+// carve-outs (today `config show --json` and `auth key --json`).
 func ValidFormats() []string {
 	return []string{string(FormatText), string(FormatTable)}
 }
