@@ -24,8 +24,8 @@ func newEditCmd() *cobra.Command {
 		Short: "Edit a canvas",
 		Long: `Replace the content of an existing canvas with new markdown.
 
-  slck canvas edit F12345 --text "# Updated content"
-  slck canvas edit F12345 --file updated.md
+  slck --profile work canvas edit F12345 --text "# Updated content"
+  slck --profile work canvas edit F12345 --file updated.md
   echo "# New content" | slck canvas edit F12345 --file -`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

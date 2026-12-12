@@ -25,8 +25,8 @@ func newListCmd() *cobra.Command {
 Each row has the message's TS (what pins remove takes), when it was pinned,
 who pinned it, its author and its text, cut to 80 characters. Requires the
 pins:read scope.`,
-		Example: `  slck pins list C1234567890
-  slck pins list general --as-user`,
+		Example: `  slck --profile work pins list C1234567890
+  slck --profile work pins list general --as-user`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)

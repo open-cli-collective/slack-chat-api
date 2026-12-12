@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/open-cli-collective/cli-common/credstore"
+	"github.com/open-cli-collective/cli-common/profile"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/config"
 )
@@ -49,81 +49,71 @@ func GetBackendFlagOverride() (value string, flagSet bool) {
 	return backendFlagValue, backendFlagWasSet
 }
 
-// Profile override lifecycle: written by the root command from --profile at
-// PersistentPreRunE time, read by every Open* call. Empty means config.yml's
-// credential_ref.
+// Profile lifecycle: written by the root command at PersistentPreRunE time
+// with the profile its guard (profilecmd.Check) accepted, read by every Open
+// call. Empty means no profile was given, which every Open refuses: there is
+// no default.
 var (
-	profileMu       sync.RWMutex
-	profileOverride string
+	profileMu   sync.RWMutex
+	profileName string
 )
 
-// SetProfile selects the credential bundle every Open* call uses: the
-// profile segment of config.yml's credential_ref is replaced, so
-// --profile ci reads slack-chat-api/ci. An empty profile restores
-// config.yml's ref. A profile that cannot be a ref segment is refused.
-func SetProfile(profile string) error {
-	if profile != "" {
-		service, _, err := credstore.ParseRef(config.DefaultCredentialRef)
-		if err == nil {
-			_, _, err = credstore.ParseRef(service + "/" + profile)
-		}
-		if err != nil {
-			return fmt.Errorf("--profile %q: %w", profile, err)
+// SetProfile records the configured profile every Open in this run uses. ""
+// clears it. A name that cannot be a profile is refused.
+func SetProfile(name string) error {
+	if name != "" {
+		if err := profile.ValidateName(name); err != nil {
+			return err
 		}
 	}
 	profileMu.Lock()
 	defer profileMu.Unlock()
-	profileOverride = profile
+	profileName = name
 	return nil
 }
 
-// Profile returns the name --profile selected, or "" when it was not given.
-// Whether a store holds config.yml's own credentials is Store.Profiled.
+// Profile returns the profile this run acts on, or "" when none was given.
 func Profile() string {
 	profileMu.RLock()
 	defer profileMu.RUnlock()
-	return profileOverride
+	return profileName
 }
 
-// StateProfile names the profile whose per-machine state a command keeps
-// apart, and the profile the bundle is. key is "" for config.yml's own
-// bundle (no --profile, or --profile naming the configured profile), else
-// the --profile name; owner is the bundle's profile name either way, so a
-// store can tell when config.yml's credential_ref moved to another profile.
-// It reads config.yml only, never the keyring.
-func StateProfile() (key, owner string, err error) {
-	cfg, err := config.LoadForRuntime()
+// selected is the profile this run acts on and its keyring ref.
+func selected(cfg *config.Config) (name, ref string, err error) {
+	name = Profile()
+	if name == "" {
+		return "", "", errNoProfile(cfg)
+	}
+	ref, err = cfg.Ref(name)
 	if err != nil {
 		return "", "", err
 	}
-	_, configured, err := credstore.ParseRef(cfg.CredentialRef)
-	if err != nil {
-		return "", "", fmt.Errorf("invalid credential_ref %q: %w", cfg.CredentialRef, err)
-	}
-	p := Profile()
-	if p == "" || p == configured {
-		return "", configured, nil
-	}
-	return p, p, nil
+	return name, ref, nil
 }
 
-// applyProfile points cfg at the selected profile's bundle under the same
-// keyring service. It reports whether that bundle is another than
-// config.yml's own, so --profile naming the configured profile behaves
-// exactly like no --profile.
-func applyProfile(cfg *config.Config) (bool, error) {
-	p := Profile()
-	if p == "" {
-		return false, nil
+// errNoProfile is the guard's own error, for a caller that reached a
+// credential without passing through it.
+func errNoProfile(cfg *config.Config) error {
+	_, err := profile.Require("", cfg.ProfileNames(), config.Bin)
+	if err == nil {
+		err = fmt.Errorf("no profile selected")
 	}
-	service, _, err := credstore.ParseRef(cfg.CredentialRef)
+	return err
+}
+
+// StateProfile is the credential segment of the profile this run acts on:
+// a command that keeps per-machine state (watch) keeps it under this name,
+// so two workspaces' state never mixes and a renamed profile keeps its
+// state with its credentials. It reads config.yml only, never the keyring.
+func StateProfile() (string, error) {
+	cfg, err := config.LoadForRuntime()
 	if err != nil {
-		return false, fmt.Errorf("invalid credential_ref %q: %w", cfg.CredentialRef, err)
+		return "", err
 	}
-	ref := service + "/" + p
-	if ref == cfg.CredentialRef {
-		return false, nil
+	name := Profile()
+	if name == "" {
+		return "", errNoProfile(cfg)
 	}
-	cfg.CredentialRef = ref
-	return true, nil
+	return cfg.Segment(name)
 }

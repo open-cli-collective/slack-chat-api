@@ -14,6 +14,8 @@ import (
 // TestOpenWith_ConfigOnlyMemoryBackend proves that with no --backend
 // override, openWith routes config.Keyring.Backend through credstore's
 // in-process memory backend and reports SourceConfig.
+const testRef = "slack-chat-api/work"
+
 func TestOpenWith_ConfigOnlyMemoryBackend(t *testing.T) {
 	testutil.Setup(t)
 	// testutil pins SLACK_CHAT_API_KEYRING_BACKEND=file; clear it so the
@@ -23,10 +25,9 @@ func TestOpenWith_ConfigOnlyMemoryBackend(t *testing.T) {
 	t.Cleanup(func() { SetBackendFlagOverride("", false) })
 
 	cfg := &appconfig.Config{
-		CredentialRef: appconfig.DefaultCredentialRef,
-		Keyring:       appconfig.KeyringConfig{Backend: string(credstore.BackendMemory)},
+		Keyring: appconfig.KeyringConfig{Backend: string(credstore.BackendMemory)},
 	}
-	s, err := openWith(cfg, false, false)
+	s, err := openWith(cfg, testRef, false, false)
 	if err != nil {
 		t.Fatalf("openWith: %v", err)
 	}
@@ -50,10 +51,9 @@ func TestOpenWith_FlagOverridesConfig(t *testing.T) {
 	t.Cleanup(func() { SetBackendFlagOverride("", false) })
 
 	cfg := &appconfig.Config{
-		CredentialRef: appconfig.DefaultCredentialRef,
-		Keyring:       appconfig.KeyringConfig{Backend: string(credstore.BackendFile)},
+		Keyring: appconfig.KeyringConfig{Backend: string(credstore.BackendFile)},
 	}
-	s, err := openWith(cfg, false, false)
+	s, err := openWith(cfg, testRef, false, false)
 	if err != nil {
 		t.Fatalf("openWith: %v", err)
 	}
@@ -82,10 +82,9 @@ func TestOpenWith_InvalidConfigBackend_FailsClosed(t *testing.T) {
 	t.Cleanup(func() { SetBackendFlagOverride("", false) })
 
 	cfg := &appconfig.Config{
-		CredentialRef: appconfig.DefaultCredentialRef,
-		Keyring:       appconfig.KeyringConfig{Backend: "bogus"},
+		Keyring: appconfig.KeyringConfig{Backend: "bogus"},
 	}
-	_, err := openWith(cfg, false, false)
+	_, err := openWith(cfg, testRef, false, false)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -109,8 +108,8 @@ func TestOpenWith_InvalidFlagBackend_AttributesToFlag(t *testing.T) {
 	SetBackendFlagOverride("bogus", true)
 	t.Cleanup(func() { SetBackendFlagOverride("", false) })
 
-	cfg := &appconfig.Config{CredentialRef: appconfig.DefaultCredentialRef}
-	_, err := openWith(cfg, false, false)
+	cfg := &appconfig.Config{}
+	_, err := openWith(cfg, testRef, false, false)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

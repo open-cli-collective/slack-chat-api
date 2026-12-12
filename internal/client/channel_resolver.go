@@ -149,7 +149,7 @@ func (c *Client) resolveUserHandle(handle string) (string, error) {
 
 	switch len(matches) {
 	case 0:
-		return "", fmt.Errorf("user '@%s' not found. Use 'slck users search' to find a user", handle)
+		return "", fmt.Errorf("user '@%s' not found. Use 'slck --profile <name> users search' to find a user", handle)
 	case 1:
 		return matches[0].ID, nil
 	default:
@@ -178,5 +178,5 @@ func (c *Client) lookupChannelByName(name string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("channel '%s' not found. Use 'slck channels list' to see available channels", name)
+	return "", fmt.Errorf("channel '%s' not found. Use 'slck --profile <name> channels list' to see available channels", name)
 }

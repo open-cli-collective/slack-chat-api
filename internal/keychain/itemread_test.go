@@ -58,9 +58,9 @@ func TestQuietFromAsked(t *testing.T) {
 func TestItemReaderOnAStoreThatCannotReadQuietly(t *testing.T) {
 	testutil.Setup(t)
 	useProfile(t, "ci")
-	st, err := OpenNoMigrate()
+	st, err := Open()
 	if err != nil {
-		t.Fatalf("OpenNoMigrate: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	defer func() { _ = st.Close() }()
 
@@ -86,5 +86,49 @@ func TestItemReaderOnAStoreThatCannotReadQuietly(t *testing.T) {
 
 	if _, err := st.ItemReader("api_token"); err == nil {
 		t.Fatal("a key outside the allowlist is refused")
+	}
+}
+
+// /usr/bin/security's exit status is the low byte of the Security status: a
+// refusal is told apart from a failure.
+func TestRefusalFromExit(t *testing.T) {
+	for _, status := range []int{-25293, -128, -25308, -25315} {
+		got, ok := refusalFromExit(status & 0xff)
+		if !ok || got != status {
+			t.Errorf("exit %d: %d, %v want %d", status&0xff, got, ok, status)
+		}
+	}
+	for _, code := range []int{1, 44} {
+		if _, ok := refusalFromExit(code); ok {
+			t.Errorf("exit %d taken for a refusal", code)
+		}
+	}
+}
+
+// Whether /usr/bin/security may read an item with no dialog, from the item's
+// access control. Anything unknown counts as a dialog.
+func TestSecurityReadsSilently(t *testing.T) {
+	ok := itemAccess{Locked: 0, DecryptSecurity: true, HasPartition: true, PartitionApple: true}
+	cases := []struct {
+		name string
+		edit func(*itemAccess)
+		want bool
+	}{
+		{"security trusted, apple-tool partition", func(*itemAccess) {}, true},
+		{"every application trusted", func(a *itemAccess) { a.DecryptSecurity, a.DecryptAnyApp = false, true }, true},
+		{"no partition list", func(a *itemAccess) { a.HasPartition, a.PartitionApple = false, false }, true},
+		{"locked", func(a *itemAccess) { a.Locked = 1 }, false},
+		{"lock state unknown", func(a *itemAccess) { a.Locked = -1 }, false},
+		{"security not trusted (only the slck build)", func(a *itemAccess) { a.DecryptSecurity = false }, false},
+		{"password asked anyway", func(a *itemAccess) { a.DecryptPassphrase = true }, false},
+		{"partition without apple-tool", func(a *itemAccess) { a.PartitionApple = false }, false},
+		{"partition unreadable", func(a *itemAccess) { a.PartitionUnread = true }, false},
+	}
+	for _, c := range cases {
+		a := ok
+		c.edit(&a)
+		if got := a.SecurityReadsSilently(); got != c.want {
+			t.Errorf("%s: %v want %v", c.name, got, c.want)
+		}
 	}
 }

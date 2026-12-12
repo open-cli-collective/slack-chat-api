@@ -85,8 +85,8 @@ func migrateLegacyOverwrite(s *Store, cfg *config.Config, overwrite bool) error 
 
 	cleanups := plan.cleanups
 
-	// Phase 4: delete the legacy originals, then persist credential_ref so
-	// the migration is not re-attempted (§1.8 "adding credential_ref").
+	// Phase 4: delete the legacy originals, then save config.yml (§1.8),
+	// so it exists with this profile in it.
 	for _, del := range cleanups {
 		if err := del(); err != nil {
 			return fmt.Errorf("migration wrote the keyring but could not remove a legacy original (%s): %w", s.ref, err)

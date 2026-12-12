@@ -40,9 +40,9 @@ type keyOptions struct {
 type opener func(key string) (keychain.ItemReader, func(), error)
 
 func openStore(key string) (keychain.ItemReader, func(), error) {
-	// OpenNoMigrate: the one-time legacy migration reads other items, and
-	// this command reads exactly one.
-	st, err := keychain.OpenNoMigrate()
+	// Open runs no legacy migration (only init does), so this command
+	// reads exactly one item.
+	st, err := keychain.Open()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -61,7 +61,7 @@ func newKeyCmd(open opener) *cobra.Command {
 		Short: "Read the token from the keychain and say whether macOS had to ask (auth-key/v1)",
 		Long: `Read the token from the keychain past every cache and say whether macOS had
 to ask (auth-key/v1). It reads the bot token, or the user token with
---as-user (or SLCK_AS_USER), of the configured credentials or --profile's.
+--as-user (or SLCK_AS_USER), of the profile --profile names.
 The token itself is never printed.
 
 The first command to run after an install or upgrade: a new build of slck may
@@ -76,9 +76,9 @@ Outcomes: read, absent, needs_dialog, refused, no_answer, failed.
 Exit codes: 0 when the token was read or none is stored; 3 when a person is
 needed (needs_dialog, refused, no_answer); 1 when the keychain failed or the
 configuration could not be read; 2 on a usage error.`,
-		Example: `  slck auth key
+		Example: `  slck --profile work auth key
   slck --profile ops auth key --no-dialog --json
-  slck --as-user auth key --wait 60`,
+  slck --profile work --as-user auth key --wait 60`,
 		// A stray argument is a usage error (exit 2), with the error document
 		// in JSON mode, like every other usage error here.
 		Args: func(cmd *cobra.Command, args []string) error {

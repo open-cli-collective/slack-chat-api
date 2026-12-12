@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"sync"
-
-	"gopkg.in/yaml.v3"
 )
 
 // ErrRelocationConflict is returned by Load (and surfaced through
@@ -135,30 +133,33 @@ func detectRelocation(newDir string) (SharedRelocation, error) {
 			ErrRelocationConflict, oldYML, newYML)
 }
 
-// loadConfigFromFile parses a single config.yml. applyDefaults is NOT applied
-// here directly — configsMaterialEqual applies it to both sides before
-// comparing, so omitted-vs-explicit DefaultCredentialRef classify as equal.
+// loadConfigFromFile parses a single config.yml, retired keys carried over
+// to their profile (parse), so an older file and a newer one that say the
+// same thing compare equal.
 func loadConfigFromFile(path string) (Config, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // path composed from validated config dir
 	if err != nil {
 		return Config{}, err
 	}
-	var c Config
-	if uerr := yaml.Unmarshal(data, &c); uerr != nil {
-		return Config{}, uerr
+	c, err := parse(data)
+	if err != nil {
+		return Config{}, err
 	}
-	return c, nil
+	return *c, nil
 }
 
-// configsMaterialEqual compares two Configs after applying defaults on both
-// sides (so an omitted `credential_ref` — semantically DefaultCredentialRef
-// — compares equal to an explicit DefaultCredentialRef). reflect.DeepEqual
-// on the whole default-applied struct so any future Config field is
-// automatically covered as a divergence-trigger; we don't need to remember
-// to update this comparator when Config grows.
+// configsMaterialEqual compares two parsed Configs (an omitted
+// `credential_ref`, which meant slack-chat-api/default, compares equal to an
+// explicit one). reflect.DeepEqual on the whole struct so any future Config
+// field is automatically covered as a divergence-trigger; we don't need to
+// remember to update this comparator when Config grows.
 func configsMaterialEqual(a, b Config) bool {
-	a.applyDefaults()
-	b.applyDefaults()
+	if len(a.Profiles) == 0 {
+		a.Profiles = nil
+	}
+	if len(b.Profiles) == 0 {
+		b.Profiles = nil
+	}
 	return reflect.DeepEqual(a, b)
 }
 
@@ -236,9 +237,8 @@ func fileExists(path string) bool {
 // the canonical (new-dir) config so the command can keep working — BUT only
 // when a canonical config was actually read. If Load couldn't populate cfg
 // (e.g. malformed YAML on the canonical side), the runtime must hard-fail
-// instead of warning-and-defaulting; otherwise it would silently swap
-// CredentialRef back to DefaultCredentialRef and mask the corrupt file
-// (MON-5371 contract).
+// instead of warning-and-defaulting; otherwise it would silently drop every
+// profile and mask the corrupt file (MON-5371 contract).
 func LoadForRuntime() (*Config, error) {
 	newDir, err := Dir()
 	if err != nil {
@@ -262,6 +262,6 @@ var reloConflictOnce sync.Once
 
 func warnReloConflictOnce(err error) {
 	reloConflictOnce.Do(func() {
-		fmt.Fprintf(os.Stderr, "warning: %v; using the new config. Run `slck init` to reconcile.\n", err)
+		fmt.Fprintf(os.Stderr, "warning: %v; using the new config. Run `slck --profile <name> init` to reconcile.\n", err)
 	})
 }

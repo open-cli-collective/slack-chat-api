@@ -21,8 +21,8 @@ func newJoinCmd() *cobra.Command {
 
 With --as-user this joins as you, which is what lets you invite others to a
 channel you are not yet in. Joining is idempotent.`,
-		Example: `  slck channels join general --as-user
-  slck channels join C1234567890 --as-user`,
+		Example: `  slck --profile work channels join general --as-user
+  slck --profile work channels join C1234567890 --as-user`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runJoin(args[0], opts, nil)

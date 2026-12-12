@@ -28,9 +28,9 @@ func NewCmd() *cobra.Command {
 		Short: "Follow messages for replies and reactions as they happen",
 		Long: `Follow messages for replies and reactions as Slack pushes them.
 
-'slck watch add <ref>' follows a message: replies in its thread (from that
+'slck --profile <name> watch add <ref>' follows a message: replies in its thread (from that
 message on), reactions on any of them, edits and deletions. One listener,
-'slck watch listen', holds a Socket Mode connection and keeps each watched
+'slck --profile <name> watch listen', holds a Socket Mode connection and keeps each watched
 thread in a local file. 'status' and 'wait' read those files and never call
 Slack, so any number of them can run at once.
 
@@ -48,7 +48,7 @@ Setup, once per Slack app (the app slck's user token belongs to):
   2. Generate an app-level token with the connections:write scope (the
      app's Basic Information page) and store it:
        <command that prints the token> | slck set-credential --key app_token --stdin
-  3. Keep 'slck watch listen' running, for example as a launchd agent or a
+  3. Keep 'slck --profile <name> watch listen' running, for example as a launchd agent or a
      systemd user service.
 
 Slack sends the listener every message and reaction in the conversations
@@ -67,24 +67,25 @@ one listener runs per profile. A bundle without a user token reads
 threads with its bot token.
 
 Examples:
-  slck watch add C02DF3BEUGN/1777469221.721439
-  slck watch wait C02DF3BEUGN/1777469221.721439      # blocks until it changes
-  slck watch status C02DF3BEUGN/1777469221.721439
-  slck watch list
-  slck watch clicks --since 1790000000.000000 -o table
-  slck watch remove C02DF3BEUGN/1777469221.721439`,
+  slck --profile work watch add C0123ABCD45/1790000000.123456
+  slck --profile work watch wait C0123ABCD45/1790000000.123456      # blocks until it changes
+  slck --profile work watch status C0123ABCD45/1790000000.123456
+  slck --profile work watch list
+  slck --profile work watch clicks --since 1790000000.000000 -o table
+  slck --profile work watch remove C0123ABCD45/1790000000.123456`,
 	}
 	cmd.AddCommand(newAddCmd(), newListCmd(), newRemoveCmd(), newStatusCmd(), newWaitCmd(), newListenCmd(), newClicksCmd())
 	return cmd
 }
 
-// openStore opens the watch store of the profile --profile selects.
+// openStore opens the watch store of the profile --profile selects, kept
+// under its credential segment.
 func openStore() (*watch.Store, error) {
-	key, owner, err := keychain.StateProfile()
+	segment, err := keychain.StateProfile()
 	if err != nil {
 		return nil, err
 	}
-	return watch.Open(key, owner)
+	return watch.Open(segment)
 }
 
 // threadClient reads threads with the bundle's user token, or with its bot
@@ -265,7 +266,7 @@ func current(store *watch.Store, input string, now time.Time) (*watch.Watch, err
 	}
 	w, err := store.Load(ref)
 	if errors.Is(err, watch.ErrNotWatched) {
-		return nil, fmt.Errorf("%s is not watched; run `slck watch add %s`", ref, ref)
+		return nil, fmt.Errorf("%s is not watched; run `slck --profile <name> watch add %s`", ref, ref)
 	}
 	if err != nil {
 		return nil, err

@@ -13,6 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-cli-collective/cli-common/statedir"
+	"github.com/open-cli-collective/cli-common/statedirtest"
+
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
 )
 
@@ -116,16 +119,40 @@ func TestStore_KeepsTheNewestClicksPastTheLimit(t *testing.T) {
 }
 
 func TestOpen_RefusesAProfileThatIsNotOneDirectory(t *testing.T) {
-	for _, profile := range []string{"..", ".", "a/b"} {
-		_, err := Open(profile, profile)
+	statedirtest.Hermetic(t)
+	for _, profile := range []string{"..", ".", "a/b", ""} {
+		_, err := Open(profile)
 		assert.Error(t, err, profile)
 	}
 	dir, err := storeDir("brand")
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join("profiles", "brand", "watches"), dir)
-	dir, err = storeDir("")
+}
+
+// Every profile's state is under profiles/<segment>/watches, except that an
+// earlier slck's watches/ stays the store of the profile it records, until
+// that profile has a directory of its own.
+func TestOpen_KeepsAnEarlierSlcksWatchesForTheirProfile(t *testing.T) {
+	statedirtest.Hermetic(t)
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
 	require.NoError(t, err)
-	assert.Equal(t, "watches", dir)
+	legacy := filepath.Join(base, "watches")
+	old, err := OpenDir(legacy)
+	require.NoError(t, err)
+	require.NoError(t, old.claim("default"))
+
+	st, err := Open("default")
+	require.NoError(t, err)
+	assert.Equal(t, legacy, st.dir)
+
+	other, err := Open("work")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(base, "profiles", "work", "watches"), other.dir)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "profiles", "default", "watches"), 0o700))
+	moved, err := Open("default")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(base, "profiles", "default", "watches"), moved.dir)
 }
 
 func TestStore_RefusesAnotherProfilesState(t *testing.T) {
@@ -136,7 +163,7 @@ func TestStore_RefusesAnotherProfilesState(t *testing.T) {
 	require.NoError(t, store.claim("default"))
 	err = store.claim("ci")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `holds profile "default"'s watches and clicks, but profile "ci" uses it now`)
+	assert.Contains(t, err.Error(), `holds profile "default"'s watches and clicks, not profile "ci"'s`)
 	watches, err := store.List()
 	require.NoError(t, err)
 	assert.Empty(t, watches, "the owner file is not a watch")

@@ -266,7 +266,7 @@ func CheckItem(r keychain.ItemReader, args Args, signing *codesign.Signing) (*Ch
 			"run this again at the screen and choose Always Allow")
 	case OutcomeNeedsDialog:
 		failure = unread("this build may not read the token until someone answers the keychain's dialog; none was raised",
-			"run `slck auth key` at the screen without --no-dialog and choose Always Allow")
+			"run `slck --profile <name> auth key` at the screen without --no-dialog and choose Always Allow")
 	case OutcomeNoAnswer:
 		failure = unread(fmt.Sprintf("nobody answered the keychain's dialog within %d s", int(args.Wait.Seconds())),
 			"run this again at the screen and choose Always Allow")

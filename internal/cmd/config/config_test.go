@@ -2,7 +2,6 @@ package config
 
 import (
 	"bytes"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 const distinctiveTok = "xoxb-DISTINCTIVE-secret-value-9999"
@@ -46,6 +46,7 @@ func TestSetTokenHardDeprecated(t *testing.T) {
 
 func TestRunShow_NoToken(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	out, err := captureOutput(t, func() error { return runShow(&showOptions{}) })
 	require.NoError(t, err)
 	assert.Contains(t, out, "not configured")
@@ -53,6 +54,7 @@ func TestRunShow_NoToken(t *testing.T) {
 
 func TestRunShow_WithToken_NeverPrintsValue(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	st, err := keychain.Open()
 	require.NoError(t, err)
 	require.NoError(t, st.SetBotToken(distinctiveTok))
@@ -84,6 +86,7 @@ func TestRunDeleteToken_Confirmation(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			testutil.Setup(t)
+			testprofile.Use(t, "default")
 			seed, err := keychain.Open()
 			require.NoError(t, err)
 			require.NoError(t, seed.SetBotToken("xoxb-test-token-12345678"))
@@ -106,6 +109,7 @@ func TestRunDeleteToken_Confirmation(t *testing.T) {
 
 func TestRunDeleteToken_WhenNoToken(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	_, err := captureOutput(t, func() error {
 		return runDeleteToken(&deleteTokenOptions{tokenType: "all"})
 	})
@@ -114,6 +118,7 @@ func TestRunDeleteToken_WhenNoToken(t *testing.T) {
 
 func TestRunClear_Idempotent(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed, err := keychain.Open()
 	require.NoError(t, err)
 	require.NoError(t, seed.SetBotToken("xoxb-test-token-12345678"))
@@ -132,12 +137,13 @@ func TestRunClear_Idempotent(t *testing.T) {
 // config via runtime old-only fallback. Linux: paths dedupe to one.
 func TestRunClearAll_RemovesBothNewAndOldConfigPaths(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 
 	// Plant a config.yml at the NEW canonical path.
 	newPath, err := appconfig.Path()
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(newPath), 0o700))
-	require.NoError(t, os.WriteFile(newPath, []byte("credential_ref: slack-chat-api/test\n"), 0o600))
+	require.NoError(t, os.WriteFile(newPath, []byte("credential_ref: slack-chat-api/default\n"), 0o600))
 
 	// Plant another config.yml at the OLD hand-rolled path (distinct on
 	// macOS/Windows; identical to new on Linux — which the dedupe handles).
@@ -159,42 +165,21 @@ func TestRunClearAll_RemovesBothNewAndOldConfigPaths(t *testing.T) {
 
 func TestRunClear_Profile(t *testing.T) {
 	testutil.Setup(t)
-	require.NoError(t, keychain.SetProfile("ci"))
-	t.Cleanup(func() { _ = keychain.SetProfile("") })
-	seed, err := keychain.OpenRef("slack-chat-api/ci")
+	testprofile.Use(t, "ci")
+	seed, err := testprofile.Open(t, "ci")
 	require.NoError(t, err)
 	require.NoError(t, seed.SetBotToken("xoxb-test-token-12345678"))
 	_ = seed.Close()
-	def, err := keychain.OpenRef("slack-chat-api/default")
+	def, err := testprofile.Open(t, "default")
 	require.NoError(t, err)
 	require.NoError(t, def.SetBotToken("xoxb-test-token-87654321"))
 	_ = def.Close()
 
-	_, err = captureOutput(t, func() error { return runClear(&clearOptions{all: true}) })
-	require.ErrorContains(t, err, "clear a profile without --all")
-
 	out, err := captureOutput(t, func() error { return runClear(&clearOptions{}) })
 	require.NoError(t, err)
 	assert.Contains(t, out, "Removed bot_token from slack-chat-api/ci")
-	def, err = keychain.OpenRef("slack-chat-api/default")
+	def, err = testprofile.Open(t, "default")
 	require.NoError(t, err)
 	defer func() { _ = def.Close() }()
 	assert.True(t, def.HasBotToken(), "clearing the profile removed the default bundle's token")
-}
-
-// TestRunClear_ProfileNamingTheConfiguredOne: --profile default is config.yml's
-// own bundle, so --all is allowed and removes config.yml as without a flag.
-func TestRunClear_ProfileNamingTheConfiguredOne(t *testing.T) {
-	testutil.Setup(t)
-	require.NoError(t, keychain.SetProfile("default"))
-	t.Cleanup(func() { _ = keychain.SetProfile("") })
-	cfg := &appconfig.Config{CredentialRef: appconfig.DefaultCredentialRef}
-	require.NoError(t, cfg.Save())
-
-	_, err := captureOutput(t, func() error { return runClear(&clearOptions{all: true}) })
-	require.NoError(t, err)
-	path, err := appconfig.Path()
-	require.NoError(t, err)
-	_, err = os.Stat(path)
-	assert.True(t, errors.Is(err, os.ErrNotExist), "config.yml kept: %v", err)
 }

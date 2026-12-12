@@ -24,8 +24,8 @@ picture in the message itself. To post a file as its own message, use
 'slck messages send --file' instead.
 
 The first line printed is "ID: <file ID>".`,
-		Example: `  slck files upload poster.png
-  slck files upload --title "Poster, second draft" poster.png`,
+		Example: `  slck --profile work files upload poster.png
+  slck --profile work files upload --title "Poster, second draft" poster.png`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runUpload(args[0], title, nil)

@@ -64,8 +64,8 @@ Text is optional when providing blocks via any of these methods:
                   (e.g., jq, scripts) directly into Slack.
 
 Examples:
-  slck messages send C1234567890 --blocks '[{"type":"section",...}]'
-  slck messages send C1234567890 --blocks-file ./report.json
+  slck --profile work messages send C1234567890 --blocks '[{"type":"section",...}]'
+  slck --profile work messages send C1234567890 --blocks-file ./report.json
   generate-report | slck messages send C1234567890 --blocks-stdin
 
 FILE UPLOADS
@@ -75,11 +75,11 @@ FILE UPLOADS
   --file-title      Custom title for uploaded file(s).
 
 Examples:
-  slck messages send C1234567890 --file ./report.pdf
-  slck messages send C1234567890 "Here's the report" --file ./report.pdf
-  slck messages send C1234567890 --file ./report.pdf --thread 1234567890.123456
-  slck messages send C1234567890 --file ./report.pdf --file-title "Monthly Report"
-  slck messages send C1234567890 --file ./a.csv --file ./b.csv
+  slck --profile work messages send C1234567890 --file ./report.pdf
+  slck --profile work messages send C1234567890 "Here's the report" --file ./report.pdf
+  slck --profile work messages send C1234567890 --file ./report.pdf --thread 1234567890.123456
+  slck --profile work messages send C1234567890 --file ./report.pdf --file-title "Monthly Report"
+  slck --profile work messages send C1234567890 --file ./a.csv --file ./b.csv
 
 THREAD REPLIES
 
@@ -89,11 +89,11 @@ THREAD REPLIES
                     available with --file.
 
 Examples:
-  slck messages send C1234567890 "Fixed now" --thread 1234567890.123456
-  slck messages send C1234567890 "Fixed now" --thread 1234567890.123456 --broadcast
+  slck --profile work messages send C1234567890 "Fixed now" --thread 1234567890.123456
+  slck --profile work messages send C1234567890 "Fixed now" --thread 1234567890.123456 --broadcast
 
 The channel can also be specified via --channel instead of as a positional argument:
-  slck messages send --channel general "Hello team"`,
+  slck --profile work messages send --channel general "Hello team"`,
 		Args: cobra.RangeArgs(0, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			channel := opts.channel

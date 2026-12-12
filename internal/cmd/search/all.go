@@ -43,11 +43,11 @@ Search modifiers (can also use flags below):
   after:date     Content after date (YYYY-MM-DD)
 
 Examples:
-  slck search all "project proposal"
-  slck search all "quarterly report" --sort timestamp
-  slck search all "important" --from "@alice"
-  slck search all "meeting" --scope public
-  slck search all "update" --after 2025-01-01 --in "#general"`,
+  slck --profile work search all "project proposal"
+  slck --profile work search all "quarterly report" --sort timestamp
+  slck --profile work search all "important" --from "@alice"
+  slck --profile work search all "meeting" --scope public
+  slck --profile work search all "update" --after 2025-01-01 --in "#general"`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runSearchAll(args[0], opts, nil)

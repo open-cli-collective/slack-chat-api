@@ -95,9 +95,9 @@ func (l Listener) Describe(now time.Time) string {
 		return fmt.Sprintf("connected since %s (pid %d)", l.ConnectedSince.Local().Format("2006-01-02 15:04"), l.PID)
 	}
 	if l.LastOK.IsZero() {
-		return "not running; start it with `slck watch listen`"
+		return "not running; start it with `slck --profile <name> watch listen`"
 	}
-	return fmt.Sprintf("not connected since %s; start it with `slck watch listen`", l.LastOK.Local().Format("2006-01-02 15:04"))
+	return fmt.Sprintf("not connected since %s; start it with `slck --profile <name> watch listen`", l.LastOK.Local().Format("2006-01-02 15:04"))
 }
 
 // Store is the directory of watch files.
@@ -105,14 +105,21 @@ type Store struct {
 	dir string
 }
 
-// Open returns a profile's store in slck's data directory, creating it:
-// `watches/` for config.yml's own bundle (profile ""), and
-// `profiles/<profile>/watches/` for another, so each workspace keeps its own
-// watches, clicks and listener. owner names the bundle the store serves; the
-// store records it on first use and refuses another, since `watches/` passes
-// to another bundle when config.yml's credential_ref changes.
-func Open(profile, owner string) (*Store, error) {
-	sub, err := storeDir(profile)
+// Open returns the store of the profile whose credential segment is
+// segment, creating it: `profiles/<segment>/watches/` in slck's data
+// directory, so each workspace keeps its own watches, clicks and listener.
+//
+// An earlier slck kept the state of config.yml's credential_ref bundle in
+// `watches/`, recording its profile in meta/owner.json. While
+// `profiles/<segment>/watches/` does not exist and `watches/` belongs to
+// segment, that directory stays the profile's store, so its watches and a
+// listener already running keep working. The store records its profile on
+// first use and refuses another's.
+func Open(segment string) (*Store, error) {
+	if segment == "" {
+		return nil, errors.New("watch: no profile")
+	}
+	sub, err := storeDir(segment)
 	if err != nil {
 		return nil, err
 	}
@@ -120,14 +127,32 @@ func Open(profile, owner string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := OpenDir(filepath.Join(base, sub))
+	dir := filepath.Join(base, sub)
+	if legacy := filepath.Join(base, "watches"); !exists(dir) && ownedBy(legacy, segment) {
+		dir = legacy
+	}
+	s, err := OpenDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.claim(owner); err != nil {
+	if err := s.claim(segment); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// ownedBy reports whether the store in dir records profile as its owner.
+func ownedBy(dir, profile string) bool {
+	var rec ownerRecord
+	if err := readJSON(filepath.Join(dir, metaDir, ownerFile), &rec); err != nil {
+		return false
+	}
+	return rec.Profile == profile
 }
 
 const ownerFile = "owner.json"
@@ -152,7 +177,7 @@ func (s *Store) claim(owner string) error {
 			return err
 		}
 		if rec.Profile != owner {
-			return fmt.Errorf("%s holds profile %q's watches and clicks, but profile %q uses it now (config.yml's credential_ref changed). Stop any `slck watch listen` running for either profile, move the directory to profiles/%s/watches beside it, move profiles/%s/watches here if it exists, and start the listeners again", s.dir, rec.Profile, owner, rec.Profile, owner)
+			return fmt.Errorf("%s holds profile %q's watches and clicks, not profile %q's. Stop any `slck --profile <name> watch listen` running for either profile, move the directory to profiles/%s/watches in slck's data directory, and start the listeners again", s.dir, rec.Profile, owner, rec.Profile)
 		}
 		return nil
 	})
@@ -160,9 +185,6 @@ func (s *Store) claim(owner string) error {
 
 // storeDir is a profile's store under slck's data directory.
 func storeDir(profile string) (string, error) {
-	if profile == "" {
-		return "watches", nil
-	}
 	if profile == "." || profile == ".." || filepath.Base(profile) != profile {
 		return "", fmt.Errorf("profile %q cannot name a directory", profile)
 	}

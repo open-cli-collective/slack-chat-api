@@ -27,8 +27,8 @@ person's own reaction.
 
 The timestamp is the message's ts (1234567890.123456), its p-prefixed form,
 or the message's Slack URL. Requires the reactions:read scope.`,
-		Example: `  slck messages reactions C1234567890 1234567890.123456
-  slck messages reactions general 1234567890.123456 --as-user`,
+		Example: `  slck --profile work messages reactions C1234567890 1234567890.123456
+  slck --profile work messages reactions general 1234567890.123456 --as-user`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)

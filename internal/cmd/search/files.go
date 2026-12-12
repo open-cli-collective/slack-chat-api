@@ -43,11 +43,11 @@ Search modifiers (can also use flags below):
   after:date     Files after date (YYYY-MM-DD)
 
 Examples:
-  slck search files "budget spreadsheet"
-  slck search files "quarterly report" --in "#finance"
-  slck search files "logo" --from "@alice" --type image
-  slck search files "contract" --type pdf
-  slck search files "document" --scope public`,
+  slck --profile work search files "budget spreadsheet"
+  slck --profile work search files "quarterly report" --in "#finance"
+  slck --profile work search files "logo" --from "@alice" --type image
+  slck --profile work search files "contract" --type pdf
+  slck --profile work search files "document" --scope public`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runSearchFiles(args[0], opts, nil)

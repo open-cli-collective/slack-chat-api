@@ -107,7 +107,7 @@ func TestListener_LiveOnlyWhileItConfirmsTheConnection(t *testing.T) {
 	assert.False(t, Listener{}.Live(now))
 	assert.True(t, Listener{LastOK: now.Add(-PingEvery)}.Live(now))
 	assert.False(t, Listener{LastOK: now.Add(-LiveWithin)}.Live(now))
-	assert.Contains(t, Listener{}.Describe(now), "slck watch listen")
+	assert.Contains(t, Listener{}.Describe(now), "slck --profile <name> watch listen")
 }
 
 type recorder struct {

@@ -100,6 +100,7 @@ func TestDetectTokenType(t *testing.T) {
 // when set. With an empty keyring, reads must still fail-missing.
 func TestRuntimeEnvNotReadAsCredential(t *testing.T) {
 	testutil.Setup(t)
+	useProfile(t, "default")
 	t.Setenv("SLACK_API_TOKEN", "xoxb-env-must-be-ignored")
 	t.Setenv("SLACK_USER_TOKEN", "xoxp-env-must-be-ignored")
 
@@ -122,6 +123,7 @@ func TestRuntimeEnvNotReadAsCredential(t *testing.T) {
 
 func TestStoreRoundTripAndClear(t *testing.T) {
 	testutil.Setup(t)
+	useProfile(t, "default")
 	st, err := Open()
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -161,12 +163,12 @@ func TestStoreRoundTripAndClear(t *testing.T) {
 	}
 }
 
-// TestRefAuthoritative proves nothing is hard-coded: a non-default ref in
-// config.yml drives the service/profile, and a value written under it is not
-// visible under the default ref (§1.3 — Codex Blocker).
+// TestRefAuthoritative: the ref drives the service/profile, and a value
+// written under one profile's ref is not visible under another's (§1.3).
 func TestRefAuthoritative(t *testing.T) {
 	testutil.Setup(t)
-	st, err := openWith(&appconfig.Config{CredentialRef: "slack-chat-api/work"}, false, true)
+	useProfile(t, "default")
+	st, err := openWith(&appconfig.Config{}, "slack-chat-api/work", false, true)
 	if err != nil {
 		t.Fatalf("openWith: %v", err)
 	}
@@ -178,7 +180,7 @@ func TestRefAuthoritative(t *testing.T) {
 	}
 	_ = st.Close()
 
-	def, err := openWith(&appconfig.Config{CredentialRef: appconfig.DefaultCredentialRef}, false, true)
+	def, err := openWith(&appconfig.Config{}, "slack-chat-api/default", false, true)
 	if err != nil {
 		t.Fatalf("open default: %v", err)
 	}
@@ -206,9 +208,10 @@ func writeLegacyFile(t *testing.T, kv map[string]string) string {
 
 func TestMigratePlaintextFileRenamesAndCleansUp(t *testing.T) {
 	testutil.Setup(t)
+	useProfile(t, "default")
 	legacy := writeLegacyFile(t, map[string]string{"api_token": botTok, "user_token": userTok})
 
-	st, err := Open()
+	st, err := OpenForInit(false)
 	if err != nil {
 		t.Fatalf("Open(migrate): %v", err)
 	}
@@ -234,14 +237,15 @@ func TestMigratePlaintextFileRenamesAndCleansUp(t *testing.T) {
 
 func TestMigrateIdempotent(t *testing.T) {
 	testutil.Setup(t)
+	useProfile(t, "default")
 	writeLegacyFile(t, map[string]string{"api_token": botTok})
-	s1, err := Open()
+	s1, err := OpenForInit(false)
 	if err != nil {
 		t.Fatalf("first Open: %v", err)
 	}
 	_ = s1.Close()
 
-	s2, err := Open()
+	s2, err := OpenForInit(false)
 	if err != nil {
 		t.Fatalf("second Open: %v", err)
 	}
@@ -253,7 +257,8 @@ func TestMigrateIdempotent(t *testing.T) {
 
 func TestMigrateConflictFailsLoudWithoutLeaking(t *testing.T) {
 	testutil.Setup(t)
-	pre, err := Open()
+	useProfile(t, "default")
+	pre, err := OpenForInit(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +269,7 @@ func TestMigrateConflictFailsLoudWithoutLeaking(t *testing.T) {
 
 	legacy := writeLegacyFile(t, map[string]string{"api_token": "xoxb-LEGACY-different-value"})
 
-	_, err = Open()
+	_, err = OpenForInit(false)
 	if !errors.Is(err, credstore.ErrMigrationConflict) {
 		t.Fatalf("want ErrMigrationConflict, got %v", err)
 	}
@@ -283,7 +288,8 @@ func TestMigrateConflictFailsLoudWithoutLeaking(t *testing.T) {
 
 func TestMigrateConflictResolvedByOverwrite(t *testing.T) {
 	testutil.Setup(t)
-	pre, err := Open()
+	useProfile(t, "default")
+	pre, err := OpenForInit(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +299,7 @@ func TestMigrateConflictResolvedByOverwrite(t *testing.T) {
 	_ = pre.Close()
 	legacy := writeLegacyFile(t, map[string]string{"api_token": "xoxb-NEW-legacy-forced"})
 
-	st, err := OpenForMigrationOverwrite()
+	st, err := OpenForInit(true)
 	if err != nil {
 		t.Fatalf("overwrite migrate: %v", err)
 	}
@@ -308,7 +314,8 @@ func TestMigrateConflictResolvedByOverwrite(t *testing.T) {
 
 func TestMigrateEqualValueCleansUpSilently(t *testing.T) {
 	testutil.Setup(t)
-	pre, err := Open()
+	useProfile(t, "default")
+	pre, err := OpenForInit(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +325,7 @@ func TestMigrateEqualValueCleansUpSilently(t *testing.T) {
 	_ = pre.Close()
 	legacy := writeLegacyFile(t, map[string]string{"api_token": botTok})
 
-	st, err := Open()
+	st, err := OpenForInit(false)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -333,6 +340,7 @@ func TestMigrateEqualValueCleansUpSilently(t *testing.T) {
 
 func TestDiscoverFileBranch(t *testing.T) {
 	testutil.Setup(t)
+	useProfile(t, "default")
 	writeLegacyFile(t, map[string]string{"api_token": botTok, "ignored_key": "x"})
 	got := discover("slack-chat-api")
 	var sawBot bool

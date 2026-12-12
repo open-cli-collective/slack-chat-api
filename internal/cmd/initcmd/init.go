@@ -43,9 +43,9 @@ Tokens are read from a named environment variable, single-secret stdin, or
 an interactive prompt — never from a flag value (which would leak via shell
 history / process listings, §1.5/§1.12). Examples:
 
-  slck init --bot-token-from-env SLACK_BOT_TOKEN --user-token-from-env SLACK_USER_TOKEN
+  slck --profile work init --bot-token-from-env SLACK_BOT_TOKEN --user-token-from-env SLACK_USER_TOKEN
   op read 'op://Vault/Slack/bot' | slck init --bot-token-stdin
-  slck init                       # interactive`,
+  slck --profile work init                       # interactive`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runInit(opts)
 		},
@@ -91,13 +91,10 @@ func runInit(opts *initOptions) error {
 		}
 	}
 
-	// Opening the store runs the one-time legacy migration (§1.8). With
-	// --overwrite a legacy/keyring conflict is resolved by forcing legacy.
-	open := keychain.Open
-	if opts.overwrite {
-		open = keychain.OpenForMigrationOverwrite
-	}
-	st, err := open()
+	// Opening the store runs the one-time legacy migration (§1.8) into the
+	// profile --profile names. With --overwrite a legacy/keyring conflict is
+	// resolved by forcing legacy.
+	st, err := keychain.OpenForInit(opts.overwrite)
 	if err != nil {
 		return err
 	}
@@ -171,36 +168,29 @@ func runInit(opts *initOptions) error {
 		output.Println("User token saved.")
 	}
 
-	// Persist non-secret config (credential_ref + workspace, §1.2/§2.4).
-	// Use LoadForRuntime even here so the dual-return-on-conflict contract
-	// is never exposed to a `if err != nil` callsite: by this point the
-	// init relocation gate above has reconciled or aborted, so soft-degrade
-	// is moot — but routing through LoadForRuntime keeps the read pattern
+	// Persist the profile's non-secret workspace (§1.2/§2.4). Use
+	// LoadForRuntime even here so the dual-return-on-conflict contract is
+	// never exposed to a `if err != nil` callsite: by this point the init
+	// relocation gate above has reconciled or aborted, so soft-degrade is
+	// moot — but routing through LoadForRuntime keeps the read pattern
 	// uniform and the contract harder to misuse.
-	// config.yml describes the default credentials, so a --profile run
-	// stores its tokens and leaves the file alone.
-	profileFlag := ""
-	if st.Profiled() {
-		profileFlag = " --profile " + keychain.Profile()
-	} else {
+	if workspace != "" {
 		cfg, err := appconfig.LoadForRuntime()
 		if err != nil {
 			return err
 		}
-		if workspace != "" {
-			cfg.Workspace = workspace
-		}
-		if err := cfg.Save(); err != nil {
-			return err
+		if p, ok := cfg.Profiles[st.Name()]; ok {
+			p.Workspace = workspace
+			cfg.Profiles[st.Name()] = p
+			if err := cfg.Save(); err != nil {
+				return err
+			}
 		}
 	}
+	profileFlag := " --profile " + st.Name()
 
 	output.Println()
-	if profileFlag != "" {
-		output.Printf("Profile %s saved. Try it out:\n", keychain.Profile())
-	} else {
-		output.Println("Configuration saved. Try it out:")
-	}
+	output.Printf("Profile %s saved. Try it out:\n", st.Name())
 	if botToken != "" {
 		output.Printf("  slck%s channels list\n", profileFlag)
 	}

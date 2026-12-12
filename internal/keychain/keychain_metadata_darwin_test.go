@@ -32,7 +32,7 @@ func TestKeychainMetadataGated(t *testing.T) {
 	ref := "slack-chat-api/" + profile
 	t.Logf("using synthetic Keychain ref %q", ref)
 
-	st, err := openWith(&config.Config{CredentialRef: ref}, false, false)
+	st, err := openWith(&config.Config{}, ref, false, false)
 	if err != nil {
 		t.Fatalf("openWith(%q): %v", ref, err)
 	}

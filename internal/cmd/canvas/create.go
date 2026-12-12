@@ -28,12 +28,12 @@ func newCreateCmd() *cobra.Command {
 		Long: `Create a standalone or channel canvas with markdown content.
 
 Provide content via --text, --file, or stdin:
-  slck canvas create --title "Report" --text "# Heading"
-  slck canvas create --title "Report" --file report.md
+  slck --profile work canvas create --title "Report" --text "# Heading"
+  slck --profile work canvas create --title "Report" --file report.md
   echo "# Report" | slck canvas create --title "Report" --file -
 
 Create a channel canvas (pinned to channel tab):
-  slck canvas create --channel C1234567890 --file runbook.md`,
+  slck --profile work canvas create --channel C1234567890 --file runbook.md`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCreate(opts, nil)
 		},

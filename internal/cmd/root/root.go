@@ -5,16 +5,20 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/open-cli-collective/cli-common/credstore"
+	"github.com/open-cli-collective/cli-common/profile"
+	"github.com/open-cli-collective/cli-common/profile/profilecmd"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/apps"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/auth"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/canvas"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/channels"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmd/cmdutil"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/config"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/emoji"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/files"
@@ -28,6 +32,7 @@ import (
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/users"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/watch"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/workspace"
+	appconfig "github.com/open-cli-collective/slack-chat-api/internal/config"
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/version"
@@ -44,10 +49,6 @@ var asBot bool
 // empty --backend ("") is distinct from "no flag supplied".
 var backendFlag string
 
-// profileFlag is --profile: the credential bundle under config.yml's keyring
-// service that this run uses instead of config.yml's own.
-var profileFlag string
-
 var rootCmd = &cobra.Command{
 	Use:   "slck",
 	Short: "A CLI tool for interacting with Slack",
@@ -56,13 +57,14 @@ var rootCmd = &cobra.Command{
 It provides commands for managing channels, users, messages,
 and other Slack workspace operations.
 
-Configure credentials with:
-  slck init
-  slck set-credential --key bot_token --stdin   (e.g. via 'op read | ...')
+Every account is a profile, and every command that touches one needs
+--profile <name>; there is no default profile. Set one up with:
+  slck profiles add work
+  slck --profile work init
+  slck --profile work set-credential --key bot_token --stdin   (e.g. via 'op read | ...')
 
-A second set of credentials, such as another app's bot, lives under a
-profile: store it with --profile <name> on init or set-credential, and use
-it with --profile <name> on any command.
+'slck profiles list' names the profiles. A command run without --profile
+exits 2 and lists them.
 
 Credentials are stored in the OS keyring; secret material (tokens) is
 never read from environment variables or config files at runtime — env
@@ -72,6 +74,11 @@ from --backend, SLACK_CHAT_API_KEYRING_BACKEND, or keyring.backend in
 config.yml so users on headless / non-default platforms can opt in.`,
 	Version: version.Version,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		// The required-profile guard runs first, before any keyring work.
+		if err := WireProfileSelection(cmd); err != nil {
+			return err
+		}
+
 		// Parse and validate output format
 		format, err := output.ParseFormat(outputFormat)
 		if err != nil {
@@ -90,22 +97,8 @@ config.yml so users on headless / non-default platforms can opt in.`,
 			client.SetAsUser(true)
 		}
 
-		if err := WireProfileSelection(cmd); err != nil {
-			return err
-		}
 		return WireBackendSelection(cmd)
 	},
-}
-
-// WireProfileSelection records --profile for every keychain open in this
-// run. Commands that keep per-machine state (watch) keep it per profile
-// (keychain.StateProfile), so two workspaces' state never mixes.
-func WireProfileSelection(cmd *cobra.Command) error {
-	profile := ""
-	if f := cmd.Flag("profile"); f != nil {
-		profile = f.Value.String()
-	}
-	return keychain.SetProfile(profile)
 }
 
 // WireBackendSelection validates the user-supplied --backend flag (eagerly,
@@ -168,6 +161,12 @@ func exitCode(err error, stderr io.Writer) int {
 		}
 		return coded.ExitCode()
 	}
+	// A profile usage error (missing or unknown --profile) exits 2.
+	var exit interface{ ExitCode() int }
+	if errors.As(err, &exit) {
+		_, _ = fmt.Fprintln(stderr, err)
+		return exit.ExitCode()
+	}
 	_, _ = fmt.Fprintln(stderr, err)
 	return 1
 }
@@ -178,7 +177,6 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&asUser, "as-user", false, "Use user token")
 	rootCmd.PersistentFlags().BoolVar(&asBot, "as-bot", false, "Use bot token")
 	rootCmd.PersistentFlags().StringVar(&backendFlag, credstore.BackendFlagName, "", credstore.BackendFlagUsage())
-	rootCmd.PersistentFlags().StringVar(&profileFlag, "profile", "", "Use the credentials stored under this profile (slack-chat-api/<profile>) instead of the configured ones")
 
 	// Set custom version template to include commit and build date
 	rootCmd.SetVersionTemplate("slck " + version.Info() + "\n")
@@ -201,4 +199,19 @@ func init() {
 	rootCmd.AddCommand(initcmd.NewCmd())
 	rootCmd.AddCommand(setcred.NewCmd())
 	rootCmd.AddCommand(watch.NewCmd())
+
+	// --profile, registered here so its help has no backquotes (pflag
+	// takes a backquoted word in a usage string for the flag's value name),
+	// then `profiles`, after the persistent flags above.
+	rootCmd.PersistentFlags().String(profile.FlagName, "", strings.ReplaceAll(profile.FlagUsage(), "`", "'"))
+	quietTree(profilecmd.Attach(rootCmd, appconfig.Bin, profileHost{}))
+}
+
+// quietTree makes cmd and its subcommands print a runtime error once, through
+// Execute's exitCode, without the usage text.
+func quietTree(cmd *cobra.Command) {
+	cmdutil.Quiet(cmd)
+	for _, c := range cmd.Commands() {
+		quietTree(c)
+	}
 }

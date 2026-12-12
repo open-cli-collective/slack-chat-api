@@ -41,14 +41,20 @@ app_config_token is the app configuration token pair the 'slck apps'
 commands use, as the JSON object
 {"token": "xoxe.xoxp-...", "refresh_token": "xoxe-...", "exp": <unix seconds>}.
 
-  op read 'op://Vault/Slack/bot_token' | slck set-credential --key bot_token --stdin
-  slck set-credential --key user_token --from-env SLACK_USER_TOKEN
-  <command that prints the pair> | slck set-credential --key app_config_token --stdin`,
+The value is stored in the bundle of the profile --profile names
+(slack-chat-api/<profile>); there is no default profile.
+
+  op read 'op://Vault/Slack/bot_token' | slck --profile work set-credential --key bot_token --stdin
+  slck --profile work set-credential --key user_token --from-env SLACK_USER_TOKEN
+  <command that prints the pair> | slck --profile work set-credential --key app_config_token --stdin`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return run(opts)
 		},
 	}
-	cmd.Flags().StringVar(&opts.ref, "ref", "", "Credential ref (default: config.yml credential_ref)")
+	// --ref named a bundle outright; a profile now names it. Kept hidden
+	// so a script that passes it learns what to pass instead.
+	cmd.Flags().StringVar(&opts.ref, "ref", "", "Retired: pass --profile <name>")
+	_ = cmd.Flags().MarkHidden("ref")
 	cmd.Flags().StringVar(&opts.key, "key", "", "Key to set: bot_token, user_token, app_config_token or app_token")
 	cmd.Flags().BoolVar(&opts.stdin, "stdin", false, "Read the secret value from stdin")
 	cmd.Flags().StringVar(&opts.fromEnv, "from-env", "", "Read the secret value from this env var")
@@ -56,6 +62,9 @@ commands use, as the JSON object
 }
 
 func run(opts *options) error {
+	if opts.ref != "" {
+		return fmt.Errorf("--ref is retired: credentials belong to a profile; pass --profile <name> (`slck profiles add <name>` makes one)")
+	}
 	if opts.key == "" {
 		return fmt.Errorf("--key is required (bot_token, user_token, app_config_token or app_token)")
 	}
@@ -71,10 +80,7 @@ func run(opts *options) error {
 		return fmt.Errorf("empty secret value rejected")
 	}
 
-	if opts.ref != "" && keychain.Profile() != "" {
-		return fmt.Errorf("use --ref or --profile, not both")
-	}
-	st, err := keychain.OpenRef(opts.ref)
+	st, err := keychain.Open()
 	if err != nil {
 		return err
 	}
