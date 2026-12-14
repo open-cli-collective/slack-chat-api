@@ -105,6 +105,10 @@ func (l Listener) Describe(now time.Time) string {
 // Store is the directory of watch files.
 type Store struct {
 	dir string
+	// profile is the credential segment Open opened the store for, and
+	// legacy the directory an earlier slck kept its default bundle's store
+	// in. OpenDir sets neither.
+	profile, legacy string
 }
 
 // Open returns the store of the profile whose credential segment is
@@ -140,6 +144,7 @@ func Open(segment string) (*Store, error) {
 	if err := s.claim(segment); err != nil {
 		return nil, err
 	}
+	s.profile, s.legacy = segment, filepath.Join(base, legacyDir)
 	return s, nil
 }
 
