@@ -156,32 +156,29 @@ func runAdd(input string, days int, store *watch.Store, c *client.Client, now ti
 	if l, err := store.Listener(); err == nil && !l.Live(now) {
 		output.Printf("The listener is %s.\n", l.Describe(now))
 	}
-	return warnListeners(store, now)
+	warnListeners(store, now)
+	return nil
 }
 
 // warnListeners warns, on standard error, about a listener that slck 4
 // will refuse when it restarts, and about watches an earlier slck kept
-// where this profile does not read them.
-func warnListeners(store *watch.Store, now time.Time) error {
+// where this profile does not read them. A check that cannot read its
+// files is a warning too: the command it runs in has done its work.
+func warnListeners(store *watch.Store, now time.Time) {
 	before4, err := store.ListenerBefore4(now)
 	if err != nil {
-		return err
-	}
-	if before4 {
-		l, err := store.Listener()
-		if err != nil {
-			return err
+		warn("checking the listener: %v", err)
+	} else if before4 {
+		if l, err := store.Listener(); err == nil {
+			warn("the listener (pid %d) is from slck before 4.0: slck 4 refuses `watch listen` without --profile, so unless its service passes `--profile <name>` it fails the next time it starts", l.PID)
 		}
-		warn("the listener (pid %d) is from slck before 4.0: slck 4 refuses `watch listen` without --profile, so unless its service passes `--profile <name>` it fails the next time it starts", l.PID)
 	}
 	e, err := store.Earlier(now)
 	if err != nil {
-		return err
-	}
-	if e != nil {
+		warn("checking for watches an earlier slck kept: %v", err)
+	} else if e != nil {
 		warn("%s", e.Describe(now))
 	}
-	return nil
 }
 
 func warn(format string, args ...any) {
@@ -220,9 +217,7 @@ func runList(store *watch.Store, now time.Time) error {
 		return err
 	}
 	output.Printf("Listener: %s\n", l.Describe(now))
-	if err := warnListeners(store, now); err != nil {
-		return err
-	}
+	warnListeners(store, now)
 	watches, err := store.List()
 	if err != nil {
 		return err

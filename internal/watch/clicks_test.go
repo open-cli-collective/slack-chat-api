@@ -504,3 +504,21 @@ func TestListenerBefore4_OnlyALiveListenerWithoutTheLock(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, before4, "a stopped listener")
 }
+
+// An owner record that cannot be read is an error, as Open treats it, not a
+// reason to report another profile's watches as this one's.
+func TestEarlier_UnreadableOwnerIsAnError(t *testing.T) {
+	statedirtest.Hermetic(t)
+	now := time.Unix(1790000000, 0)
+	legacy := legacyStore(t, "", 1, Listener{PID: 1, LastOK: now})
+	require.NoError(t, os.MkdirAll(filepath.Join(legacy, metaDir), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(legacy, metaDir, ownerFile), []byte("{not json"), 0o600))
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "profiles", "default", "watches"), 0o700))
+	st, err := Open("default")
+	require.NoError(t, err)
+	_, err = st.Earlier(now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), ownerFile)
+}

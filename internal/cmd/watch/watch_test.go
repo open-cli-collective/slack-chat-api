@@ -300,3 +300,29 @@ func TestListen_RefusesToStartBesideAnEarlierSlcksListener(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not starting a second listener beside it: "+legacy)
 }
+
+// Watches an earlier slck left with no listener running do not stop the
+// profile's listener; it starts and warns.
+func TestCanListen_StartsBesideLeftoverWatchesWithNoListener(t *testing.T) {
+	s, legacy := earlierState(t, false)
+	e, err := canListen(s, time.Now())
+	require.NoError(t, err)
+	require.NotNil(t, e)
+	assert.Equal(t, legacy, e.Dir)
+	assert.Equal(t, 1, e.Watches)
+}
+
+// The checks behind the warnings never fail the command they run in: add
+// has saved its watch and list has its watches to print.
+func TestWarnListeners_WarnsAndReportsAnUnreadableCheckAsAWarning(t *testing.T) {
+	s, legacy := earlierState(t, true)
+	stderr := captureErr(t)
+	warnListeners(s, time.Now())
+	assert.Contains(t, stderr.String(), "warning: "+legacy+" holds 1 watches")
+
+	require.NoError(t, os.WriteFile(filepath.Join(legacy, "listener.json"), []byte("{not json"), 0o600))
+	stderr.Reset()
+	out := capture(t, func() { require.NoError(t, runList(s, time.Now())) })
+	assert.Contains(t, out, "Listener: not running")
+	assert.Contains(t, stderr.String(), "warning: checking for watches an earlier slck kept")
+}

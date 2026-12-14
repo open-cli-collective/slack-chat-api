@@ -44,7 +44,11 @@ func (s *Store) Earlier(now time.Time) (*Earlier, error) {
 		return nil, err
 	}
 	var rec ownerRecord
-	if err := readJSON(filepath.Join(s.legacy, metaDir, ownerFile), &rec); err == nil && rec.Profile != "" && rec.Profile != s.profile {
+	err = readJSON(filepath.Join(s.legacy, metaDir, ownerFile), &rec)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if rec.Profile != "" && rec.Profile != s.profile {
 		return nil, nil
 	}
 	e := &Earlier{Dir: s.legacy, Into: s.dir}
@@ -96,7 +100,7 @@ func (e *Earlier) Describe(now time.Time) string {
 
 // Has reports whether Dir holds a watch of ref.
 func (e *Earlier) Has(ref messageref.Ref) bool {
-	_, err := os.Stat(filepath.Join(e.Dir, ref.ChannelID+"_"+ref.TS+".json"))
+	_, err := os.Stat((&Store{dir: e.Dir}).path(ref))
 	return err == nil
 }
 
