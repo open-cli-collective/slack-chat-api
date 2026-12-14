@@ -17,6 +17,7 @@ import (
 	"github.com/open-cli-collective/cli-common/statedirtest"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/messageref"
 )
 
 func blockActions(t *testing.T) json.RawMessage {
@@ -367,4 +368,139 @@ func TestOpen_UnreadableLegacyOwnerIsAnError(t *testing.T) {
 	assert.Contains(t, err.Error(), ownerFile)
 	_, err = os.Stat(filepath.Join(base, "profiles", "default"))
 	assert.True(t, os.IsNotExist(err), "a fresh store was made: %v", err)
+}
+
+// legacyStore writes what slck before 4.0 left in watches/: watch files,
+// and a listener record, with no owner record unless owner is set.
+func legacyStore(t *testing.T, owner string, watches int, l Listener) string {
+	t.Helper()
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
+	require.NoError(t, err)
+	dir := filepath.Join(base, legacyDir)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	for i := range watches {
+		require.NoError(t, writeJSON(filepath.Join(dir, fmt.Sprintf("C0123ABCD_179000000%d.000100.json", i)), Watch{Channel: "C0123ABCD"}))
+	}
+	require.NoError(t, writeJSON(filepath.Join(dir, listenerFile), l))
+	if owner != "" {
+		old, err := OpenDir(dir)
+		require.NoError(t, err)
+		require.NoError(t, old.claim(owner))
+	}
+	return dir
+}
+
+// A watches/ directory slck before 4.0 left without an owner record is no
+// profile's store, so its watches and its still-running listener are
+// reported to the profile, never silently dropped.
+func TestEarlier_ReportsWatchesAndAListenerNoProfileReads(t *testing.T) {
+	statedirtest.Hermetic(t)
+	now := time.Unix(1790000000, 0)
+	legacy := legacyStore(t, "", 2, Listener{PID: 4058, LastOK: now})
+
+	st, err := Open("default")
+	require.NoError(t, err)
+	assert.NotEqual(t, legacy, st.dir, "an unowned legacy store is not adopted")
+	e, err := st.Earlier(now)
+	require.NoError(t, err)
+	require.NotNil(t, e)
+	assert.Equal(t, 2, e.Watches)
+	assert.True(t, e.Before4, "a live listener holding no lock is from slck before 4.0")
+	msg := e.Describe(now)
+	for _, want := range []string{legacy, st.dir, "pid 4058", "2 watches", "before 4.0", "stop that listener", "--profile <name> watch listen"} {
+		assert.Contains(t, msg, want)
+	}
+	assert.True(t, e.Has(messageref.Ref{ChannelID: "C0123ABCD", TS: "1790000001.000100"}))
+	assert.False(t, e.Has(messageref.Ref{ChannelID: "C0123ABCD", TS: "1790000009.000100"}))
+
+	e, err = st.Earlier(now.Add(LiveWithin + time.Second))
+	require.NoError(t, err)
+	require.NotNil(t, e, "watches no listener follows are still reported")
+	assert.False(t, e.Before4)
+	assert.Contains(t, e.Describe(now.Add(LiveWithin+time.Second)), "no listener follows")
+}
+
+func TestEarlier_IsNilWhenNothingIsLeftOrItIsAnotherProfiles(t *testing.T) {
+	now := time.Unix(1790000000, 0)
+
+	statedirtest.Hermetic(t)
+	legacyStore(t, "", 0, Listener{PID: 1, LastOK: now.Add(-time.Hour)})
+	st, err := Open("default")
+	require.NoError(t, err)
+	e, err := st.Earlier(now)
+	require.NoError(t, err)
+	assert.Nil(t, e, "no watches and no live listener")
+
+	statedirtest.Hermetic(t)
+	legacyStore(t, "work", 3, Listener{PID: 1, LastOK: now})
+	st, err = Open("default")
+	require.NoError(t, err)
+	e, err = st.Earlier(now)
+	require.NoError(t, err)
+	assert.Nil(t, e, "another profile's store")
+
+	statedirtest.Hermetic(t)
+	legacy := legacyStore(t, "default", 3, Listener{PID: 1, LastOK: now})
+	st, err = Open("default")
+	require.NoError(t, err)
+	assert.Equal(t, legacy, st.dir)
+	e, err = st.Earlier(now)
+	require.NoError(t, err)
+	assert.Nil(t, e, "the profile's own store")
+
+	dir, err := OpenDir(t.TempDir())
+	require.NoError(t, err)
+	e, err = dir.Earlier(now)
+	require.NoError(t, err)
+	assert.Nil(t, e, "a store opened by directory has no legacy directory")
+}
+
+// The profile's own legacy store, left behind once profiles/<segment>/watches
+// exists, is reported; a listener on it that holds the lock is from slck 4.
+func TestEarlier_ReportsTheProfilesOwnStoreLeftBehind(t *testing.T) {
+	statedirtest.Hermetic(t)
+	now := time.Unix(1790000000, 0)
+	legacy := legacyStore(t, "default", 1, Listener{PID: 7, LastOK: now})
+	old, err := OpenDir(legacy)
+	require.NoError(t, err)
+	release, err := old.HoldListener()
+	require.NoError(t, err)
+	defer release()
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "profiles", "default", "watches"), 0o700))
+
+	st, err := Open("default")
+	require.NoError(t, err)
+	e, err := st.Earlier(now)
+	require.NoError(t, err)
+	require.NotNil(t, e)
+	assert.Equal(t, 1, e.Watches)
+	assert.False(t, e.Before4, "the listener holds its lock")
+	assert.NotContains(t, e.Describe(now), "before 4.0")
+}
+
+func TestListenerBefore4_OnlyALiveListenerWithoutTheLock(t *testing.T) {
+	now := time.Unix(1790000000, 0)
+	st, err := OpenDir(t.TempDir())
+	require.NoError(t, err)
+	before4, err := st.ListenerBefore4(now)
+	require.NoError(t, err)
+	assert.False(t, before4, "no listener")
+
+	require.NoError(t, st.SaveListener(Listener{PID: 9, LastOK: now}))
+	before4, err = st.ListenerBefore4(now)
+	require.NoError(t, err)
+	assert.True(t, before4)
+
+	release, err := st.HoldListener()
+	require.NoError(t, err)
+	before4, err = st.ListenerBefore4(now)
+	require.NoError(t, err)
+	assert.False(t, before4, "a slck 4 listener holds the lock")
+	release()
+
+	before4, err = st.ListenerBefore4(now.Add(LiveWithin + time.Second))
+	require.NoError(t, err)
+	assert.False(t, before4, "a stopped listener")
 }

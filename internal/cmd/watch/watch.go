@@ -156,7 +156,36 @@ func runAdd(input string, days int, store *watch.Store, c *client.Client, now ti
 	if l, err := store.Listener(); err == nil && !l.Live(now) {
 		output.Printf("The listener is %s.\n", l.Describe(now))
 	}
+	return warnListeners(store, now)
+}
+
+// warnListeners warns, on standard error, about a listener that slck 4
+// will refuse when it restarts, and about watches an earlier slck kept
+// where this profile does not read them.
+func warnListeners(store *watch.Store, now time.Time) error {
+	before4, err := store.ListenerBefore4(now)
+	if err != nil {
+		return err
+	}
+	if before4 {
+		l, err := store.Listener()
+		if err != nil {
+			return err
+		}
+		warn("the listener (pid %d) is from slck before 4.0: slck 4 refuses `watch listen` without --profile, so unless its service passes `--profile <name>` it fails the next time it starts", l.PID)
+	}
+	e, err := store.Earlier(now)
+	if err != nil {
+		return err
+	}
+	if e != nil {
+		warn("%s", e.Describe(now))
+	}
 	return nil
+}
+
+func warn(format string, args ...any) {
+	_, _ = fmt.Fprintf(output.ErrWriter, "warning: "+format+"\n", args...)
 }
 
 // renderer renders a watch's messages as `messages read` prints them,
@@ -191,6 +220,9 @@ func runList(store *watch.Store, now time.Time) error {
 		return err
 	}
 	output.Printf("Listener: %s\n", l.Describe(now))
+	if err := warnListeners(store, now); err != nil {
+		return err
+	}
 	watches, err := store.List()
 	if err != nil {
 		return err
@@ -266,6 +298,9 @@ func current(store *watch.Store, input string, now time.Time) (*watch.Watch, err
 	}
 	w, err := store.Load(ref)
 	if errors.Is(err, watch.ErrNotWatched) {
+		if e, earlierErr := store.Earlier(now); earlierErr == nil && e != nil && e.Has(ref) {
+			return nil, fmt.Errorf("%s is not watched by this profile: %s", ref, e.Describe(now))
+		}
 		return nil, fmt.Errorf("%s is not watched; run `slck --profile <name> watch add %s`", ref, ref)
 	}
 	if err != nil {
@@ -276,6 +311,9 @@ func current(store *watch.Store, input string, now time.Time) (*watch.Watch, err
 		return nil, err
 	}
 	if !l.Live(now) {
+		if e, earlierErr := store.Earlier(now); earlierErr == nil && e != nil {
+			return nil, fmt.Errorf("the listener is %s; %s", l.Describe(now), e.Describe(now))
+		}
 		return nil, fmt.Errorf("the listener is %s", l.Describe(now))
 	}
 	return w, nil
@@ -355,6 +393,10 @@ agent, a systemd user service). See 'slck watch --help' for the app setup.`,
 			if err != nil {
 				return err
 			}
+			// Refuse before reading credentials, which can raise a keychain prompt.
+			if _, err := canListen(store, time.Now()); err != nil {
+				return err
+			}
 			app, err := client.NewAppClient()
 			if err != nil {
 				return err
@@ -370,9 +412,31 @@ agent, a systemd user service). See 'slck watch --help' for the app setup.`,
 	}
 }
 
+// canListen refuses while a listener runs on the profile's store, or on an
+// earlier slck's watches/ that the store does not read. It returns what
+// that directory holds, for a warning.
+func canListen(store *watch.Store, now time.Time) (*watch.Earlier, error) {
+	if l, err := store.Listener(); err == nil && l.Live(now) && l.PID != os.Getpid() {
+		return nil, fmt.Errorf("a listener is already %s", l.Describe(now))
+	}
+	e, err := store.Earlier(now)
+	if err != nil {
+		return nil, err
+	}
+	if e != nil && e.Listener.Live(now) {
+		return nil, fmt.Errorf("not starting a second listener beside it: %s", e.Describe(now))
+	}
+	return e, nil
+}
+
 func runListen(ctx context.Context, store *watch.Store, app, user *client.Client) error {
-	if l, err := store.Listener(); err == nil && l.Live(time.Now()) && l.PID != os.Getpid() {
-		return fmt.Errorf("a listener is already %s", l.Describe(time.Now()))
+	now := time.Now()
+	e, err := canListen(store, now)
+	if err != nil {
+		return err
+	}
+	if e != nil {
+		logf("warning: %s", e.Describe(now))
 	}
 	release, err := store.HoldListener()
 	if err != nil {

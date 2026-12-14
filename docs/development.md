@@ -134,6 +134,16 @@ set-credential`, using stdin or `--from-env` style inputs.
   (`Store.HoldListener`), connected or not. `CheckRemovable` and `RemoveState` treat a held lock,
   or a heartbeat under `LiveWithin`, as a running listener; a second listener
   is refused.
+- A live heartbeat without a held `meta/listener.lock` is a listener from
+  slck before 4.0, whose service may lack `--profile`
+  (`Store.ListenerBefore4`). `Store.Earlier` reports what the legacy
+  `watches/` holds that the profile's store does not read: an earlier slck's
+  watches without an owner record, or the profile's own after
+  `profiles/<segment>/watches` exists, and a listener still running there.
+  `watch list` and `add` warn about both, `status` and `wait` name them in
+  their errors, and `listen` refuses to start beside a live one. slck never
+  moves those watches itself: an unowned store does not say which workspace
+  it was for.
 - `--profile` accepts only configured profiles. A profile that exists only as
   keyring items is registered with `slck profiles add <name>` (its items are
   used as they are); the unknown-profile error says so. slck never lists the

@@ -5,12 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/open-cli-collective/cli-common/statedir"
+	"github.com/open-cli-collective/cli-common/statedirtest"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
@@ -215,4 +220,83 @@ func TestListen_RefusesASecondListener(t *testing.T) {
 	err = runListen(context.Background(), s, nil, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "another `watch listen` is running")
+}
+
+// earlierState leaves what slck before 4.0 left in watches/ (a watch of
+// ref and a live listener holding no lock, no owner record) and opens the
+// default profile's store.
+func earlierState(t *testing.T, listenerLive bool) (*watch.Store, string) {
+	t.Helper()
+	statedirtest.Hermetic(t)
+	base, err := statedir.Data{Tool: "slck"}.DataDirEnsured()
+	require.NoError(t, err)
+	legacy := filepath.Join(base, "watches")
+	old, err := watch.OpenDir(legacy)
+	require.NoError(t, err)
+	require.NoError(t, old.Save(&watch.Watch{Channel: "C0123ABCD", TS: "1790000000.000100", ThreadTS: "1790000000.000100", ExpiresAt: time.Now().Add(time.Hour)}))
+	l := watch.Listener{PID: 4058}
+	if listenerLive {
+		l.LastOK = time.Now()
+	}
+	require.NoError(t, old.SaveListener(l))
+	require.NoError(t, os.RemoveAll(filepath.Join(legacy, "meta")))
+	s, err := watch.Open("default")
+	require.NoError(t, err)
+	return s, legacy
+}
+
+func captureErr(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	orig := output.ErrWriter
+	output.ErrWriter = &buf
+	t.Cleanup(func() { output.ErrWriter = orig })
+	return &buf
+}
+
+// After an upgrade, list says where the earlier watches are and that their
+// listener fails on its next start, instead of only "not running".
+func TestList_WarnsAboutAnEarlierSlcksWatchesAndListener(t *testing.T) {
+	s, legacy := earlierState(t, true)
+	stderr := captureErr(t)
+	out := capture(t, func() { require.NoError(t, runList(s, time.Now())) })
+	assert.Contains(t, out, "Listener: not running")
+	assert.Contains(t, stderr.String(), "warning: "+legacy+" holds 1 watches")
+	assert.Contains(t, stderr.String(), "pid 4058")
+	assert.Contains(t, stderr.String(), "before 4.0")
+}
+
+func TestList_WarnsAboutItsOwnListenerFromBefore4(t *testing.T) {
+	s, _ := storeWith(t, true)
+	stderr := captureErr(t)
+	capture(t, func() { require.NoError(t, runList(s, time.Now())) })
+	assert.Contains(t, stderr.String(), "the listener (pid 1) is from slck before 4.0")
+
+	release, err := s.HoldListener()
+	require.NoError(t, err)
+	defer release()
+	stderr.Reset()
+	capture(t, func() { require.NoError(t, runList(s, time.Now())) })
+	assert.Empty(t, stderr.String(), "a slck 4 listener")
+}
+
+func TestStatus_SaysWhereAWatchAnEarlierSlckKeptIs(t *testing.T) {
+	s, legacy := earlierState(t, true)
+	_, err := current(s, ref, time.Now())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), ref+" is not watched by this profile: "+legacy)
+
+	s, legacy = earlierState(t, false)
+	require.NoError(t, s.Save(&watch.Watch{Channel: "C0123ABCD", TS: "1790000000.000200", ExpiresAt: time.Now().Add(time.Hour)}))
+	_, err = current(s, "C0123ABCD/1790000000.000200", time.Now())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the listener is not running")
+	assert.Contains(t, err.Error(), legacy+" holds 1 watches this profile does not read and no listener follows")
+}
+
+func TestListen_RefusesToStartBesideAnEarlierSlcksListener(t *testing.T) {
+	s, legacy := earlierState(t, true)
+	err := runListen(context.Background(), s, nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not starting a second listener beside it: "+legacy)
 }

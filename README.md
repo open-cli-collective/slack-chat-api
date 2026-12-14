@@ -1055,6 +1055,8 @@ slck --profile brand watch listen
 
 `status` and `wait` fail when the listener is not connected, so nothing waits on a connection that is gone. Each time the listener connects after being away it reads each watched thread once to catch up. Watches expire after 14 days (`add --days`).
 
+Upgrading from slck before 4.0: a listener service must now run `slck --profile <name> watch listen`; without `--profile` it is refused the next time it starts. Watches an earlier slck kept in `watches/` with no owner record belong to no profile. `list`, `add`, `status`, `wait` and `listen` say where they are, warn about a listener from before 4.0 that is still running, and `listen` will not start beside one.
+
 Setup, once per app (the app the user token belongs to):
 
 1. In the app's manifest set `settings.socket_mode_enabled: true` and `settings.event_subscriptions.user_events` to `message.channels`, `message.groups`, `message.im`, `message.mpim`, `reaction_added` and `reaction_removed`, and add the user scopes `channels:history`, `groups:history`, `im:history`, `mpim:history` and `reactions:read`. Apply it with `slck --profile work apps update` and reinstall the app.
