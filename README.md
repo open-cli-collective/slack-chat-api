@@ -1122,7 +1122,7 @@ once. It reads the bot token, or the user token with `--as-user`, of the
 profile `--profile` names, and never prints the token.
 
 ```bash
-# At the screen after an upgrade: answer the dialog with Always Allow
+# Right after an upgrade: answer the dialog with Always Allow
 slck --profile release auth key
 
 # In a scheduled job: never raise a dialog, exit 3 when one would be needed
