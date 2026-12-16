@@ -1,27 +1,37 @@
 package root
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/open-cli-collective/cli-common/credstore"
+	"github.com/open-cli-collective/cli-common/profile"
+	"github.com/open-cli-collective/cli-common/profile/profilecmd"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmd/apps"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmd/auth"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/canvas"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/channels"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmd/cmdutil"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/config"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/emoji"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/files"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/initcmd"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/me"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/messages"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmd/pins"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/search"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/setcred"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/unreads"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/users"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmd/watch"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/workspace"
+	appconfig "github.com/open-cli-collective/slack-chat-api/internal/config"
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/version"
@@ -46,9 +56,14 @@ var rootCmd = &cobra.Command{
 It provides commands for managing channels, users, messages,
 and other Slack workspace operations.
 
-Configure credentials with:
-  slck init
-  slck set-credential --key bot_token --stdin   (e.g. via 'op read | ...')
+Every account is a profile, and every command that touches one needs
+--profile <name>; there is no default profile. Set one up with:
+  slck profiles add work
+  slck --profile work init
+  slck --profile work set-credential --key bot_token --stdin   (e.g. via 'op read | ...')
+
+'slck profiles list' names the profiles. A command run without --profile
+exits 2 and lists them.
 
 Credentials are stored in the OS keyring; secret material (tokens) is
 never read from environment variables or config files at runtime — env
@@ -58,6 +73,11 @@ from --backend, SLACK_CHAT_API_KEYRING_BACKEND, or keyring.backend in
 config.yml so users on headless / non-default platforms can opt in.`,
 	Version: version.Version,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		// The required-profile guard runs first, before any keyring work.
+		if err := WireProfileSelection(cmd); err != nil {
+			return err
+		}
+
 		// Parse and validate output format
 		format, err := output.ParseFormat(outputFormat)
 		if err != nil {
@@ -122,9 +142,34 @@ func Command() *cobra.Command { return rootCmd }
 // Execute runs the root command
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(exitCode(err, os.Stderr))
 	}
+}
+
+// exitCode prints err and returns the process exit status: 1, or the code
+// an error carries for commands whose status means more than failure (slck
+// apps diff exits 1 for "differs" and 2 when it could not compare).
+func exitCode(err error, stderr io.Writer) int {
+	var coded interface {
+		ExitCode() int
+		Silent() bool
+	}
+	if errors.As(err, &coded) {
+		if !coded.Silent() {
+			_, _ = fmt.Fprintln(stderr, err)
+		}
+		return coded.ExitCode()
+	}
+	// A profile usage error (missing or unknown --profile, a retired
+	// selector) exits 2. Only that type: other errors may wrap a
+	// subprocess's exit status (/usr/bin/security's), which is not slck's.
+	var usage *profile.UsageError
+	if errors.As(err, &usage) {
+		_, _ = fmt.Fprintln(stderr, err)
+		return usage.ExitCode()
+	}
+	_, _ = fmt.Fprintln(stderr, err)
+	return 1
 }
 
 func init() {
@@ -138,11 +183,14 @@ func init() {
 	rootCmd.SetVersionTemplate("slck " + version.Info() + "\n")
 
 	// Add subcommands
+	rootCmd.AddCommand(apps.NewCmd())
+	rootCmd.AddCommand(auth.NewCmd())
 	rootCmd.AddCommand(canvas.NewCmd())
 	rootCmd.AddCommand(channels.NewCmd())
 	rootCmd.AddCommand(users.NewCmd())
 	rootCmd.AddCommand(unreads.NewCmd())
 	rootCmd.AddCommand(messages.NewCmd())
+	rootCmd.AddCommand(pins.NewCmd())
 	rootCmd.AddCommand(search.NewCmd())
 	rootCmd.AddCommand(workspace.NewCmd())
 	rootCmd.AddCommand(me.NewCmd())
@@ -151,4 +199,17 @@ func init() {
 	rootCmd.AddCommand(files.NewCmd())
 	rootCmd.AddCommand(initcmd.NewCmd())
 	rootCmd.AddCommand(setcred.NewCmd())
+	rootCmd.AddCommand(watch.NewCmd())
+
+	// --profile and `profiles`, after the persistent flags above.
+	quietTree(profilecmd.Attach(rootCmd, appconfig.Bin, profileHost{deleteBundle: keychain.DeleteBundle}))
+}
+
+// quietTree makes cmd and its subcommands print a runtime error once, through
+// Execute's exitCode, without the usage text.
+func quietTree(cmd *cobra.Command) {
+	cmdutil.Quiet(cmd)
+	for _, c := range cmd.Commands() {
+		quietTree(c)
+	}
 }

@@ -56,7 +56,7 @@ func runGet(input string, c *client.Client) error {
 		output.Printf("Type: %s\n", info.Filetype)
 	}
 	output.Printf("Size: %s\n", output.HumanSize(info.Size))
-	output.Printf("Download: slck files download %s\n", info.ID)
+	output.Printf("Download: slck --profile <name> files download %s\n", info.ID)
 
 	return nil
 }

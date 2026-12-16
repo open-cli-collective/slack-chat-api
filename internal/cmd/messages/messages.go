@@ -2,15 +2,12 @@ package messages
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
-	"github.com/open-cli-collective/slack-chat-api/internal/client"
-	"github.com/open-cli-collective/slack-chat-api/internal/output"
+	"github.com/open-cli-collective/slack-chat-api/internal/render"
 )
 
 // NewCmd creates the messages command with all subcommands
@@ -29,32 +26,22 @@ func NewCmd() *cobra.Command {
 	cmd.AddCommand(newReadCmd())
 	cmd.AddCommand(newReactCmd())
 	cmd.AddCommand(newUnreactCmd())
+	cmd.AddCommand(newReactionsCmd())
 	cmd.AddCommand(newPermalinkCmd())
 
 	return cmd
 }
 
-// formatTimestamp converts a Slack timestamp to a human-readable format
-func formatTimestamp(ts string) string {
-	// Slack timestamps are Unix timestamps with decimals
-	parts := strings.Split(ts, ".")
-	if len(parts) == 0 {
-		return ts
-	}
-
-	sec, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil {
-		return ts
-	}
-	t := time.Unix(sec, 0)
-	return t.Format("2006-01-02 15:04")
-}
-
-// flatten replaces newlines with spaces without truncating.
-// Used by detail views (thread) where full content should be visible.
-func flatten(s string) string {
-	return strings.ReplaceAll(s, "\n", " ")
-}
+// Rendering is shared with other commands through internal/render.
+var (
+	formatTimestamp    = render.Timestamp
+	flatten            = render.Flatten
+	messageBody        = render.MessageBody
+	messageAuthor      = render.MessageAuthor
+	indentContinuation = render.IndentContinuation
+	renderFiles        = render.Files
+	renderReactions    = render.Reactions
+)
 
 // truncate shortens a string to maxLen, replacing newlines with spaces
 func truncate(s string, maxLen int) string {
@@ -64,77 +51,6 @@ func truncate(s string, maxLen int) string {
 		return s
 	}
 	return s[:maxLen-3] + "..."
-}
-
-// messageBody renders a message's readable surfaces (text, blocks,
-// attachments, files) into a single body string via the shared renderer.
-// preserveNewlines is true when the body came from a richer surface;
-// callers that flatten plain-text in compact views should leave such
-// content alone.
-func messageBody(m client.Message, resolver *client.UserResolver) (body string, preserveNewlines bool) {
-	rendered := client.RenderMessage(client.MessageContent{
-		Text:        m.Text,
-		Blocks:      m.Blocks,
-		Attachments: m.Attachments,
-		Files:       m.Files,
-	}, resolver)
-	return rendered.Body, rendered.PreserveNewlines
-}
-
-func messageAuthor(m client.Message, resolver *client.UserResolver) string {
-	if m.User != "" {
-		return resolver.Resolve(m.User)
-	}
-	for _, name := range []string{m.Username, m.BotProfile.Name, m.BotID, m.AppID} {
-		if name != "" {
-			return name
-		}
-	}
-	return "bot"
-}
-
-// indentContinuation replaces interior newlines with "\n\t" so that every
-// line after the first is indented under the "[<ts>] <user>:" header.
-// Any trailing newline is trimmed first to avoid a dangling tab.
-func indentContinuation(s string) string {
-	s = strings.TrimRight(s, "\n")
-	return strings.ReplaceAll(s, "\n", "\n\t")
-}
-
-// renderFiles returns one tab-indented "[file] ..." line per attachment, each
-// terminated with "\n". Returns "" when files is empty. The format gives a
-// reader (human or agent) enough context to invoke `slck files download <id>`.
-func renderFiles(files []client.File) string {
-	if len(files) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for _, f := range files {
-		name := f.Title
-		if name == "" {
-			name = f.Name
-		}
-		if name == "" {
-			// Slack can return both title and name empty for anonymous
-			// snippets or certain file-sharing events. Fall back to the
-			// file ID so the line never renders as "[file]  (...)".
-			name = f.ID
-		}
-		b.WriteString("\t[file] ")
-		b.WriteString(name)
-		b.WriteString(" (")
-		// Slack occasionally omits filetype; drop the type clause rather
-		// than emit "(, 411 B)".
-		if f.Filetype != "" {
-			b.WriteString(f.Filetype)
-			b.WriteString(", ")
-		}
-		b.WriteString(output.HumanSize(f.Size))
-		b.WriteString(") — slck files download ")
-		b.WriteString(f.ID)
-		b.WriteString("\n")
-	}
-	return b.String()
 }
 
 // unescapeShellChars removes backslash escaping from common shell-escaped characters.
@@ -167,7 +83,7 @@ func validateMessageLength(text string, forUpdate bool) error {
 			"message text is %d characters, which exceeds Slack's %d character limit\n"+
 				"The message would be silently truncated by Slack\n\n"+
 				"Alternative:\n"+
-				"  slck canvas create  Create a Slack canvas instead\n\n"+
+				"  slck --profile <name> canvas create  Create a Slack canvas instead\n\n"+
 				"To split into multiple messages, write the content to a file and chunk it yourself",
 			charCount, maxMessageTextLen,
 		)
@@ -177,7 +93,7 @@ func validateMessageLength(text string, forUpdate bool) error {
 			"The message would be silently truncated by Slack\n\n"+
 			"Alternatives:\n"+
 			"  --file <path>       Upload as a file attachment (no length limit)\n"+
-			"  slck canvas create  Create a Slack canvas instead\n\n"+
+			"  slck --profile <name> canvas create  Create a Slack canvas instead\n\n"+
 			"To split into multiple messages, write the content to a file and chunk it yourself",
 		charCount, maxMessageTextLen,
 	)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 func TestRunTest_Success(t *testing.T) {
@@ -176,6 +177,7 @@ func TestRunTest_NetworkErrors(t *testing.T) {
 func TestRunTest_NoTokenConfigured(t *testing.T) {
 	// Hermetic empty keyring (file backend, temp HOME) — no real keychain.
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 
 	opts := &testOptions{}
 

@@ -506,6 +506,62 @@ func TestRunSend_WithThread(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestRunSend_WithThreadBroadcast(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		assert.Equal(t, "1234567890.000000", body["thread_ts"])
+		assert.Equal(t, true, body["reply_broadcast"])
+
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok": true,
+			"ts": "1234567890.123456",
+		})
+	}))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	opts := &sendOptions{threadTS: "1234567890.000000", broadcast: true, simple: true}
+
+	err := runSend("C123", "Reply", opts, c)
+	require.NoError(t, err)
+}
+
+func TestRunSend_WithThreadOmitsBroadcastByDefault(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, present := body["reply_broadcast"]
+		assert.False(t, present)
+
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok": true,
+			"ts": "1234567890.123456",
+		})
+	}))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	opts := &sendOptions{threadTS: "1234567890.000000", simple: true}
+
+	err := runSend("C123", "Reply", opts, c)
+	require.NoError(t, err)
+}
+
+func TestRunSend_BroadcastRequiresThread(t *testing.T) {
+	opts := &sendOptions{simple: true, broadcast: true}
+	err := runSend("C123456789", "Hello", opts, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--broadcast requires --thread")
+}
+
+func TestRunSend_BroadcastRejectsFiles(t *testing.T) {
+	opts := &sendOptions{threadTS: "1234567890.000000", broadcast: true, files: []string{"report.pdf"}}
+	err := runSend("C123456789", "Hello", opts, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--broadcast cannot be used with --file")
+}
+
 func TestRunSend_WithBlocks(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]interface{}
@@ -1808,7 +1864,7 @@ func TestRenderFiles(t *testing.T) {
 			Filetype: "csv",
 			Size:     411,
 		}})
-		assert.Equal(t, "\t[file] data.csv (csv, 411 B) — slck files download F0ABC\n", got)
+		assert.Equal(t, "\t[file] data.csv (csv, 411 B) — slck --profile <name> files download F0ABC\n", got)
 	})
 
 	t.Run("title takes precedence over name", func(t *testing.T) {
@@ -1848,7 +1904,7 @@ func TestRenderFiles(t *testing.T) {
 			Size:     411,
 		}})
 		// Must NOT emit "[file]  (csv, 411 B)" with a blank display name.
-		assert.Equal(t, "\t[file] F0ABC (csv, 411 B) — slck files download F0ABC\n", got)
+		assert.Equal(t, "\t[file] F0ABC (csv, 411 B) — slck --profile <name> files download F0ABC\n", got)
 		assert.NotContains(t, got, "[file]  (")
 	})
 
@@ -1859,7 +1915,7 @@ func TestRenderFiles(t *testing.T) {
 			Size: 411,
 		}})
 		// Must NOT emit "(, 411 B)" — drop the type clause entirely when Filetype is empty.
-		assert.Equal(t, "\t[file] data (411 B) — slck files download F0ABC\n", got)
+		assert.Equal(t, "\t[file] data (411 B) — slck --profile <name> files download F0ABC\n", got)
 		assert.NotContains(t, got, "(, ")
 	})
 }
@@ -1888,7 +1944,7 @@ func TestRunThread_TextIncludesFileHints(t *testing.T) {
 						"text": "Here are the check files",
 						"files": []map[string]interface{}{
 							{
-								"id":       "F0AT13FGVAT",
+								"id":       "F0123FILE01",
 								"name":     "data.csv",
 								"filetype": "csv",
 								"size":     411,
@@ -1914,7 +1970,7 @@ func TestRunThread_TextIncludesFileHints(t *testing.T) {
 	assert.Contains(t, out, "data.csv")
 	assert.Contains(t, out, "csv")
 	assert.Contains(t, out, "411 B")
-	assert.Contains(t, out, "slck files download F0AT13FGVAT")
+	assert.Contains(t, out, "slck --profile <name> files download F0123FILE01")
 }
 
 func TestRunThread_RendersRichTextBlocks(t *testing.T) {
@@ -2153,7 +2209,7 @@ func TestRunHistory_AttachmentTextRendersInOutput(t *testing.T) {
 
 // TestRunThread_FileInitialCommentRendersInBody verifies file
 // initial_comment text reaches the body via RenderMessage. The legacy
-// "[file] X — slck files download Y" hint line is rendered separately
+// "[file] X — slck --profile <name> files download Y" hint line is rendered separately
 // by renderFiles and is unaffected by this path.
 func TestRunThread_FileInitialCommentRendersInBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2532,8 +2588,8 @@ func TestRunHistory_TextIncludesFileHints(t *testing.T) {
 						"text": longText,
 						"files": []map[string]interface{}{
 							{
-								"id":       "F0ATD4WJ70D",
-								"name":     "IW Trailer.pdf",
+								"id":       "F0123FILE02",
+								"name":     "Quarterly Plan.pdf",
 								"filetype": "pdf",
 								"size":     60646,
 							},
@@ -2558,8 +2614,8 @@ func TestRunHistory_TextIncludesFileHints(t *testing.T) {
 	// has been truncated to 80 chars. A truncation bug that clipped the
 	// hint after a certain point would not be caught by Contains checks
 	// of the individual fragments alone.
-	assert.Contains(t, out, "\t[file] IW Trailer.pdf (pdf, 59.2 KB) — slck files download F0ATD4WJ70D\n")
-	assert.NotContains(t, out, "...F0ATD4WJ70D")
+	assert.Contains(t, out, "\t[file] Quarterly Plan.pdf (pdf, 59.2 KB) — slck --profile <name> files download F0123FILE02\n")
+	assert.NotContains(t, out, "...F0123FILE02")
 }
 
 func TestRunRead_Success(t *testing.T) {
@@ -2664,4 +2720,146 @@ func TestRunRead_EmptyMessages(t *testing.T) {
 	err := runRead("C02DF3BEUGN/1777469221.721439", &readOptions{limit: 100}, c)
 	require.NoError(t, err)
 	assert.Contains(t, buf.String(), "No messages found")
+}
+
+func TestRenderReactions(t *testing.T) {
+	t.Run("empty returns empty string", func(t *testing.T) {
+		assert.Equal(t, "", renderReactions(nil, nil))
+		assert.Equal(t, "", renderReactions([]client.Reaction{}, nil))
+	})
+
+	t.Run("nil resolver falls back to user IDs", func(t *testing.T) {
+		got := renderReactions([]client.Reaction{
+			{Name: "+1", Count: 2, Users: []string{"U001", "U002"}},
+			{Name: "eyes", Count: 1, Users: []string{"U003"}},
+		}, nil)
+		assert.Equal(t, "\treactions: :+1: 2 (U001, U002), :eyes: 1 (U003)\n", got)
+	})
+
+	t.Run("summarizes users beyond the returned list", func(t *testing.T) {
+		got := renderReactions([]client.Reaction{
+			{Name: "tada", Count: 5, Users: []string{"U001", "U002"}},
+		}, nil)
+		assert.Equal(t, "\treactions: :tada: 5 (U001, U002, +3 more)\n", got)
+	})
+
+	t.Run("omits the name list when no users are returned", func(t *testing.T) {
+		got := renderReactions([]client.Reaction{{Name: "heart", Count: 3}}, nil)
+		assert.Equal(t, "\treactions: :heart: 3\n", got)
+	})
+}
+
+// reactionMessagesHandler serves one reacted message and one plain message
+// from the given endpoint, plus users.info lookups.
+func reactionMessagesHandler(endpoint string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case endpoint:
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok": true,
+				"messages": []map[string]interface{}{
+					{
+						"ts":   "1234567890.123456",
+						"user": "U001",
+						"text": "Ship it?",
+						"reactions": []map[string]interface{}{
+							{"name": "+1", "count": 2, "users": []string{"U001", "U002"}},
+							{"name": "eyes", "count": 1, "users": []string{"U002"}},
+						},
+					},
+					{"ts": "1234567890.123457", "user": "U002", "text": "No reactions here"},
+				},
+			})
+		case "/users.info":
+			mockUserInfoHandler(w, r)
+		}
+	}
+}
+
+func TestRunHistory_RendersReactions(t *testing.T) {
+	server := httptest.NewServer(reactionMessagesHandler("/conversations.history"))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runHistory("C123", &historyOptions{limit: 20}, c))
+	})
+
+	assert.Contains(t, out, "alice: Ship it?\n\treactions: :+1: 2 (alice, bob), :eyes: 1 (bob)\n")
+	assert.Equal(t, 1, strings.Count(out, "reactions:"))
+}
+
+func TestRunThread_RendersReactions(t *testing.T) {
+	server := httptest.NewServer(reactionMessagesHandler("/conversations.replies"))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runThread("C123", "1234567890.123456", &threadOptions{limit: 100}, c))
+	})
+
+	assert.Contains(t, out, "alice: Ship it?\n\treactions: :+1: 2 (alice, bob), :eyes: 1 (bob)\n")
+	assert.Equal(t, 1, strings.Count(out, "reactions:"))
+}
+
+func TestRunRead_RendersReactions(t *testing.T) {
+	server := httptest.NewServer(reactionMessagesHandler("/conversations.replies"))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runRead("C123/1234567890.123456", &readOptions{limit: 100}, c))
+	})
+
+	assert.Contains(t, out, "alice: Ship it?\n\treactions: :+1: 2 (alice, bob), :eyes: 1 (bob)\n")
+	assert.Equal(t, 1, strings.Count(out, "reactions:"))
+}
+
+func TestRunThread_TableListsEachMessageWithItsTSAndUserID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/conversations.replies":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok": true,
+				"messages": []map[string]interface{}{
+					{"ts": "1234567890.123456", "user": "U001", "text": "Ship it?"},
+					{"ts": "1234567890.123457", "user": "U002", "text": "not yet:\nthe tenant | slug is wrong"},
+					{"ts": "1234567890.123458", "bot_id": "B001", "username": "deploy-bot", "text": "posted"},
+				},
+			})
+		case "/users.info":
+			mockUserInfoHandler(w, r)
+		}
+	}))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	prev := output.OutputFormat
+	output.OutputFormat = output.FormatTable
+	t.Cleanup(func() { output.OutputFormat = prev })
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runThread("C123", "1234567890.123456", &threadOptions{limit: 100}, c))
+	})
+
+	assert.Equal(t, "TS | USER_ID | USER | TEXT\n"+
+		"1234567890.123456 | U001 | alice | Ship it?\n"+
+		"1234567890.123457 | U002 | bob | not yet: the tenant ¦ slug is wrong\n"+
+		"1234567890.123458 | - | deploy-bot | posted\n", out)
+}
+
+func TestRunThread_TableWithNoMessagesIsTheHeaderAlone(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "messages": []map[string]interface{}{}})
+	}))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	prev := output.OutputFormat
+	output.OutputFormat = output.FormatTable
+	t.Cleanup(func() { output.OutputFormat = prev })
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runThread("C123", "1234567890.123456", &threadOptions{limit: 100}, c))
+		require.NoError(t, runRead("C123/1234567890.123456", &readOptions{limit: 100}, c))
+	})
+	assert.Equal(t, "TS | USER_ID | USER | TEXT\nTS | USER_ID | USER | TEXT\n", out)
 }

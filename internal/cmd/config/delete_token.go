@@ -51,7 +51,7 @@ func runDeleteToken(opts *deleteTokenOptions) error {
 	// "delete the conflicting key, then re-run". Running the one-time
 	// migration first would surface ErrMigrationConflict and block the very
 	// command meant to resolve it (same reasoning as config clear).
-	st, err := keychain.OpenNoMigrate()
+	st, err := keychain.Open()
 	if err != nil {
 		return err
 	}

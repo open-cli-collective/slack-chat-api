@@ -16,6 +16,7 @@ import (
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 const distinctiveTok = "xoxb-DISTINCTIVE-secret-value-9999"
@@ -45,6 +46,7 @@ func TestSetTokenHardDeprecated(t *testing.T) {
 
 func TestRunShow_NoToken(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	out, err := captureOutput(t, func() error { return runShow(&showOptions{}) })
 	require.NoError(t, err)
 	assert.Contains(t, out, "not configured")
@@ -52,6 +54,7 @@ func TestRunShow_NoToken(t *testing.T) {
 
 func TestRunShow_WithToken_NeverPrintsValue(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	st, err := keychain.Open()
 	require.NoError(t, err)
 	require.NoError(t, st.SetBotToken(distinctiveTok))
@@ -83,6 +86,7 @@ func TestRunDeleteToken_Confirmation(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			testutil.Setup(t)
+			testprofile.Use(t, "default")
 			seed, err := keychain.Open()
 			require.NoError(t, err)
 			require.NoError(t, seed.SetBotToken("xoxb-test-token-12345678"))
@@ -105,6 +109,7 @@ func TestRunDeleteToken_Confirmation(t *testing.T) {
 
 func TestRunDeleteToken_WhenNoToken(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	_, err := captureOutput(t, func() error {
 		return runDeleteToken(&deleteTokenOptions{tokenType: "all"})
 	})
@@ -113,6 +118,7 @@ func TestRunDeleteToken_WhenNoToken(t *testing.T) {
 
 func TestRunClear_Idempotent(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed, err := keychain.Open()
 	require.NoError(t, err)
 	require.NoError(t, seed.SetBotToken("xoxb-test-token-12345678"))
@@ -131,19 +137,22 @@ func TestRunClear_Idempotent(t *testing.T) {
 // config via runtime old-only fallback. Linux: paths dedupe to one.
 func TestRunClearAll_RemovesBothNewAndOldConfigPaths(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 
 	// Plant a config.yml at the NEW canonical path.
 	newPath, err := appconfig.Path()
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(newPath), 0o700))
-	require.NoError(t, os.WriteFile(newPath, []byte("credential_ref: slack-chat-api/test\n"), 0o600))
+	require.NoError(t, os.WriteFile(newPath, []byte("credential_ref: slack-chat-api/default\n"), 0o600))
 
 	// Plant another config.yml at the OLD hand-rolled path (distinct on
 	// macOS/Windows; identical to new on Linux — which the dedupe handles).
 	oldPath, err := appconfig.OldConfigPath()
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(oldPath), 0o700))
-	require.NoError(t, os.WriteFile(oldPath, []byte("credential_ref: slack-chat-api/stale\n"), 0o600))
+	// On Linux this overwrites the new file, so it records the selected
+	// profile too: `clear` opens that profile's store first.
+	require.NoError(t, os.WriteFile(oldPath, []byte("credential_ref: slack-chat-api/stale\nprofiles:\n  default: {}\n"), 0o600))
 
 	_, err = captureOutput(t, func() error { return runClear(&clearOptions{all: true}) })
 	require.NoError(t, err)
@@ -154,4 +163,25 @@ func TestRunClearAll_RemovesBothNewAndOldConfigPaths(t *testing.T) {
 	if _, e := os.Stat(oldPath); !os.IsNotExist(e) {
 		t.Errorf("old path must be removed by --all: stat err=%v", e)
 	}
+}
+
+func TestRunClear_Profile(t *testing.T) {
+	testutil.Setup(t)
+	testprofile.Use(t, "ci")
+	seed, err := testprofile.Open(t, "ci")
+	require.NoError(t, err)
+	require.NoError(t, seed.SetBotToken("xoxb-test-token-12345678"))
+	_ = seed.Close()
+	def, err := testprofile.Open(t, "default")
+	require.NoError(t, err)
+	require.NoError(t, def.SetBotToken("xoxb-test-token-87654321"))
+	_ = def.Close()
+
+	out, err := captureOutput(t, func() error { return runClear(&clearOptions{}) })
+	require.NoError(t, err)
+	assert.Contains(t, out, "Removed bot_token from slack-chat-api/ci")
+	def, err = testprofile.Open(t, "default")
+	require.NoError(t, err)
+	defer func() { _ = def.Close() }()
+	assert.True(t, def.HasBotToken(), "clearing the profile removed the default bundle's token")
 }

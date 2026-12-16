@@ -31,75 +31,91 @@ import (
 const (
 	KeyBotToken  = "bot_token"
 	KeyUserToken = "user_token"
+	// KeyAppConfigToken holds the app configuration token pair (access
+	// token, refresh token and expiry) as one JSON value, so a rotation
+	// replaces the pair in a single write. See internal/apptoken.
+	KeyAppConfigToken = "app_config_token"
+	// KeyAppToken holds the app-level token (xapp-) that opens a Socket
+	// Mode connection for `slck watch listen`.
+	KeyAppToken = "app_token"
 )
 
-// allowedKeys is slck's §1.5.2 allowlist: exactly the two bundle keys.
-var allowedKeys = []string{KeyBotToken, KeyUserToken}
+// allowedKeys is slck's §1.5.2 allowlist.
+var allowedKeys = []string{KeyBotToken, KeyUserToken, KeyAppConfigToken, KeyAppToken}
 
-// Store is an open handle to slck's credential bundle. Construct with Open,
-// always Close. It carries the resolved ref so callers can report it in
+// Store is an open handle to one profile's credential bundle. Construct with
+// Open, always Close. It carries the resolved ref so callers can report it in
 // `config show` / errors without re-deriving it (§1.12: ref is not secret).
 type Store struct {
 	cs      *credstore.Store
 	service string
+	// profile is the credential segment: the bundle's profile in the
+	// keyring, which a renamed profile keeps.
 	profile string
 	ref     string
+	// name is the configured profile the store was opened for.
+	name string
 }
 
-// Open resolves the authoritative credential_ref from config.yml (§1.3 —
-// the service/profile are parsed, never assumed), opens the backing
-// credstore, and runs the one-time legacy migration (§1.8) before returning.
-// The returned Store reads/writes the OS keyring only. A legacy-vs-keyring
-// conflict surfaces here as a §1.8 error; `slck init --overwrite` calls
-// OpenForMigrationOverwrite to force the legacy value instead.
-func Open() (*Store, error) { return open(false, true) }
+// Name is the configured profile the store holds the credentials of.
+func (s *Store) Name() string { return s.name }
 
-// OpenForMigrationOverwrite is Open with the §1.8 `--overwrite` resolution:
-// a legacy value is forced over an existing keyring entry. It still cannot
-// resolve a legacy-vs-legacy disagreement (the user must pick).
-func OpenForMigrationOverwrite() (*Store, error) { return open(true, true) }
+// Open opens the credential bundle of the profile this run acts on (the
+// --profile the root command's guard accepted; SetProfile): the keyring
+// ref <Service>/<segment>, where the segment is the profile's credential
+// segment from config.yml. There is no fallback: with no profile selected it
+// fails. The returned Store reads/writes the OS keyring only.
+func Open() (*Store, error) { return open(false, false) }
 
-// OpenNoMigrate opens the store WITHOUT running the one-time migration. It
-// exists so `config clear` can perform the §1.8 conflict remediation it
-// advertises ("run config clear then re-run"): if migration ran first it
-// would return ErrMigrationConflict before clear could delete the keyring
-// entry, leaving the user with no way out.
-func OpenNoMigrate() (*Store, error) { return open(false, false) }
+// OpenForInit is Open for `slck init`, which also runs the one-time legacy
+// migration (§1.8) into the profile it names. With overwrite (`init
+// --overwrite`) a legacy value is forced over an existing keyring entry; it
+// still cannot resolve a legacy-vs-legacy disagreement (the user must pick).
+// Only init migrates, because only init is told by the person that this
+// profile is the one the old credentials belong to.
+func OpenForInit(overwrite bool) (*Store, error) { return open(overwrite, true) }
 
 func open(overwrite, runMigration bool) (*Store, error) {
 	cfg, err := config.LoadForRuntime()
 	if err != nil {
 		return nil, err
 	}
-	return openWith(cfg, overwrite, runMigration)
-}
-
-// OpenRef opens a store against an explicit ref instead of config.yml's
-// credential_ref — used by `slck set-credential --ref` (§1.5.2 ingress).
-// An empty ref falls back to the configured/default ref. Migration does NOT
-// run here: the one-time §1.8 migration only ever targets the canonical
-// configured ref (running it against an arbitrary --ref would discover the
-// default ref's legacy data and could write it under the wrong
-// service/profile). set-credential is pure ingress; migration still runs on
-// the next init / first API call via the default Open path.
-func OpenRef(ref string) (*Store, error) {
-	cfg, err := config.LoadForRuntime()
+	name, ref, err := selected(cfg)
 	if err != nil {
 		return nil, err
 	}
-	if ref != "" {
-		cfg.CredentialRef = ref
+	st, err := openWith(cfg, ref, overwrite, runMigration)
+	if err != nil {
+		return nil, err
 	}
-	return openWith(cfg, false, false)
+	st.name = name
+	return st, nil
+}
+
+// DeleteBundle removes every credential under the keyring profile segment
+// (`slck profiles remove`), opening the keyring cfg selects (its
+// keyring.backend). An absent bundle is success, so a remove interrupted
+// after this step finishes when run again. It returns the keys removed.
+func DeleteBundle(cfg *config.Config, segment string) ([]string, error) {
+	ref, err := credstore.FormatRef(config.Service, segment)
+	if err != nil {
+		return nil, err
+	}
+	st, err := openWith(cfg, ref, false, false)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = st.Close() }()
+	return st.Clear()
 }
 
 // openWith is the seam unit tests drive with an injected config (e.g. a
 // file-backend opt-in via Keyring.Backend) so they never touch a real
 // keyring (§1.12 test obligation, and hermeticity).
-func openWith(cfg *config.Config, overwrite, runMigration bool) (*Store, error) {
-	service, profile, err := credstore.ParseRef(cfg.CredentialRef)
+func openWith(cfg *config.Config, ref string, overwrite, runMigration bool) (*Store, error) {
+	service, profile, err := credstore.ParseRef(ref)
 	if err != nil {
-		return nil, fmt.Errorf("invalid credential_ref %q: %w", cfg.CredentialRef, err)
+		return nil, fmt.Errorf("invalid credential ref %q: %w", ref, err)
 	}
 
 	opts := &credstore.Options{AllowedKeys: allowedKeys}
@@ -119,10 +135,10 @@ func openWith(cfg *config.Config, overwrite, runMigration bool) (*Store, error) 
 		return nil, err
 	}
 
-	s := &Store{cs: cs, service: service, profile: profile, ref: cfg.CredentialRef}
+	s := &Store{cs: cs, service: service, profile: profile, ref: ref}
 
 	if runMigration {
-		if err := migrateLegacyOverwrite(s, cfg, overwrite); err != nil {
+		if err := migrateLegacyOverwrite(s, overwrite); err != nil {
 			_ = cs.Close()
 			return nil, err
 		}
@@ -152,6 +168,15 @@ func (s *Store) BotToken() (string, error) { return s.get(KeyBotToken, ErrMissin
 // UserToken returns the user token from the keyring.
 func (s *Store) UserToken() (string, error) { return s.get(KeyUserToken, ErrMissingUserToken) }
 
+// AppConfigToken returns the stored app configuration token pair as its
+// JSON value.
+func (s *Store) AppConfigToken() (string, error) {
+	return s.get(KeyAppConfigToken, ErrMissingAppConfigToken)
+}
+
+// AppToken returns the app-level token used for Socket Mode.
+func (s *Store) AppToken() (string, error) { return s.get(KeyAppToken, ErrMissingAppToken) }
+
 func (s *Store) get(key string, missing error) (string, error) {
 	v, err := s.cs.Get(s.profile, key)
 	if errors.Is(err, credstore.ErrNotFound) || (err == nil && v == "") {
@@ -168,6 +193,13 @@ func (s *Store) get(key string, missing error) (string, error) {
 // set-credential after the value arrived via stdin/env per §1.5).
 func (s *Store) SetBotToken(v string) error  { return s.set(KeyBotToken, v) }
 func (s *Store) SetUserToken(v string) error { return s.set(KeyUserToken, v) }
+
+// SetAppConfigToken stores the app configuration token pair. It is written
+// by set-credential and again after every rotation.
+func (s *Store) SetAppConfigToken(v string) error { return s.set(KeyAppConfigToken, v) }
+
+// SetAppToken stores the app-level token used for Socket Mode.
+func (s *Store) SetAppToken(v string) error { return s.set(KeyAppToken, v) }
 
 func (s *Store) set(key, v string) error {
 	if err := s.cs.Set(s.profile, key, v, credstore.WithOverwrite()); err != nil {
@@ -199,13 +231,19 @@ func (s *Store) del(key string) error {
 func (s *Store) HasBotToken() bool  { return s.has(KeyBotToken) }
 func (s *Store) HasUserToken() bool { return s.has(KeyUserToken) }
 
+// HasAppConfigToken reports whether an app configuration token pair is stored.
+func (s *Store) HasAppConfigToken() bool { return s.has(KeyAppConfigToken) }
+
+// HasAppToken reports whether an app-level token is stored.
+func (s *Store) HasAppToken() bool { return s.has(KeyAppToken) }
+
 func (s *Store) has(key string) bool {
 	ok, err := s.cs.Exists(s.profile, key)
 	return err == nil && ok
 }
 
-// Clear removes the whole bundle under the active profile (config clear,
-// §1.7). Idempotent; scope is the active profile only.
+// Clear removes the whole bundle of the store's profile (config clear,
+// §1.7). Idempotent; scope is that profile only.
 func (s *Store) Clear() ([]string, error) {
 	return s.cs.DeleteBundle(s.profile)
 }
@@ -213,8 +251,14 @@ func (s *Store) Clear() ([]string, error) {
 // Sentinel "missing" errors. errors.Is(err, ErrMissingBotToken) lets the
 // CLI print an actionable setup hint without leaking anything.
 var (
-	ErrMissingBotToken  = errors.New("slck: no bot token in keyring — run `slck init` or `slck set-credential --key bot_token --stdin`")
-	ErrMissingUserToken = errors.New("slck: no user token in keyring — run `slck init` or `slck set-credential --key user_token --stdin`")
+	ErrMissingBotToken  = errors.New("slck: no bot token in keyring for this profile — run `slck --profile <name> init` or `slck --profile <name> set-credential --key bot_token --stdin`")
+	ErrMissingUserToken = errors.New("slck: no user token in keyring for this profile — run `slck --profile <name> init` or `slck --profile <name> set-credential --key user_token --stdin`")
+	// ErrMissingAppConfigToken is returned by the apps commands when no
+	// app configuration token pair is stored.
+	ErrMissingAppConfigToken = errors.New("slck: no app configuration token in keyring; generate one at api.slack.com/apps and pipe {\"token\", \"refresh_token\", \"exp\"} JSON to `slck --profile <name> set-credential --key app_config_token --stdin`")
+	// ErrMissingAppToken is returned by `slck watch listen` when no
+	// app-level token is stored.
+	ErrMissingAppToken = errors.New("slck: no app-level token in keyring; generate one with the connections:write scope under the app's Basic Information at api.slack.com/apps and pipe it to `slck --profile <name> set-credential --key app_token --stdin`")
 )
 
 // DetectTokenType returns "bot" for xoxb-*, "user" for xoxp-*, else

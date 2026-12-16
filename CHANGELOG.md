@@ -1,5 +1,21 @@
 # Changelog
 
+## [4.0]
+
+### Changed (breaking)
+- `--profile <name>` is required on every command that touches an account or its credentials. There is no default profile: a command run without it exits 2, listing the configured profiles and how to pass one, before any keyring work. `--help`, `--version`, `completion`, `profiles` and `config set-token` need none.
+- Profiles are recorded in `config.yml` under `profiles:` (each with its `workspace`). `--profile` accepts only a recorded profile; one whose credentials exist only in the keyring is registered with `slck profiles add <name>` (its credentials are used as they are).
+- The top-level `credential_ref` and `workspace` in `config.yml` no longer select anything. They are read as the profile the ref named (`default` when only `workspace` was set). When `config.yml` is next written, `credential_ref` becomes a marker a release before 4.0 cannot parse, so a downgraded slck fails ("invalid credential_ref") instead of using `slack-chat-api/default`; set `credential_ref` by hand to downgrade. A ref that cannot become a profile is kept as it is, with a warning.
+- `SLACK_CHAT_API_CREDENTIAL_REF` and `SLACK_CHAT_API_PROFILE`, set without `--profile`, are refused by name (exit 2).
+- `set-credential --ref` is retired (exit 2); pass `--profile <name>`.
+- `init --profile <name>` stores the workspace on that profile. Only `init` runs the one-time migration of pre-keyring credentials, into the profile it names.
+- `config clear --all` is allowed with any profile (it removes `config.yml`, which holds every profile). `config show` prints and emits (`"profile"`) the profile name.
+- `slck watch` keeps every profile's state under `profiles/<segment>/watches`. The `watches/` directory an earlier slck used for its default profile stays that profile's until it has a directory of its own.
+- cli-common v0.7.1: on macOS a Keychain secret is read through `/usr/bin/security`, so its grant survives slck upgrades. Each existing item asks once (choose Always Allow for `security`). `auth key` now answers for that read: its quiet check reads the item's access control for `/usr/bin/security`, and a read the check judged silent that is refused or does not answer within 10 s reports `needs_dialog` (exit 3).
+
+### Added
+- `slck profiles list|add|rename|remove` (`list --json` prints profile-list/v1). `remove` is refused while the profile's listener runs; otherwise it deletes the credentials, then the watch state, then the entry, so a failed credential delete leaves the profile whole. Writers of `config.yml` take a lock (`config.yml.lock`) only while they read and write it, and fail after 10 s instead of waiting on another slck. A second `watch listen` for a profile is refused. An unknown `profiles` subcommand (the retired `profiles use`) exits 2. A rename records `credential_profile` so keychain items keep their names; a release before 4.0 does not read it, so rename a profile back to its segment before downgrading.
+
 ## [3.2.0]
 
 ### Added

@@ -1,11 +1,19 @@
 package root
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
+	"github.com/open-cli-collective/cli-common/profile"
+
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 func TestAsUserAndAsBotMutualExclusivity(t *testing.T) {
@@ -42,6 +50,9 @@ func resolveErr(t *testing.T, user, bot bool) string {
 	if err := rootCmd.PersistentPreRunE(rootCmd, []string{}); err != nil {
 		t.Fatalf("PersistentPreRunE: %v", err)
 	}
+	// The bare root is exempt from the profile guard; select one as the
+	// guard does for an account command.
+	testprofile.Use(t, "work")
 	_, err := client.New()
 	if err == nil {
 		t.Fatal("expected a missing-credential error against an empty keyring")
@@ -92,3 +103,45 @@ func TestRootRegistersMeNotWhoami(t *testing.T) {
 		t.Errorf("expected exactly one `me` command, found %d", meCount)
 	}
 }
+
+type codedError struct {
+	code   int
+	silent bool
+}
+
+func (e codedError) Error() string { return "differs" }
+func (e codedError) ExitCode() int { return e.code }
+func (e codedError) Silent() bool  { return e.silent }
+
+func TestExitCode(t *testing.T) {
+	var stderr bytes.Buffer
+	assert.Equal(t, 1, exitCode(errors.New("boom"), &stderr))
+	assert.Equal(t, "boom\n", stderr.String())
+
+	stderr.Reset()
+	assert.Equal(t, 1, exitCode(fmt.Errorf("wrapped: %w", codedError{code: 1, silent: true}), &stderr))
+	assert.Empty(t, stderr.String())
+
+	stderr.Reset()
+	assert.Equal(t, 2, exitCode(codedError{code: 2}, &stderr))
+	assert.Equal(t, "differs\n", stderr.String())
+
+	stderr.Reset()
+	assert.Equal(t, 2, exitCode(&profile.UsageError{Msg: "needs --profile"}, &stderr))
+	assert.Equal(t, "needs --profile\n", stderr.String())
+
+	// A wrapped subprocess exit status is not slck's: it exits 1.
+	stderr.Reset()
+	assert.Equal(t, 1, exitCode(fmt.Errorf("read bot_token: %w", subprocessExit{code: 51}), &stderr))
+
+	// A declined profiles remove exits 1.
+	stderr.Reset()
+	assert.Equal(t, 1, exitCode(&profile.CancelledError{What: "removing profile"}, &stderr))
+}
+
+// subprocessExit stands for an *exec.ExitError: it has ExitCode but is not
+// slck's own coded error.
+type subprocessExit struct{ code int }
+
+func (e subprocessExit) Error() string { return fmt.Sprintf("exit status %d", e.code) }
+func (e subprocessExit) ExitCode() int { return e.code }

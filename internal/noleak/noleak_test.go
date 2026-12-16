@@ -18,6 +18,7 @@ import (
 
 	"github.com/open-cli-collective/cli-common/credstore"
 
+	authcmd "github.com/open-cli-collective/slack-chat-api/internal/cmd/auth"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmd/channels"
 	cfgcmd "github.com/open-cli-collective/slack-chat-api/internal/cmd/config"
 	initcmd "github.com/open-cli-collective/slack-chat-api/internal/cmd/initcmd"
@@ -27,6 +28,7 @@ import (
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 const secret = "xoxb-NOLEAK-canary-7f3a9c2e1d8b4a6f0011"
@@ -87,6 +89,7 @@ func assertNoLeak(t *testing.T, name, captured string) {
 
 func TestNoLeak_ConfigShowText(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed(t)
 	c := cfgcmd.NewCmd()
 	c.SetArgs([]string{"show"})
@@ -95,11 +98,13 @@ func TestNoLeak_ConfigShowText(t *testing.T) {
 	assertNoLeak(t, "config show", out)
 }
 
-// TestNoLeak_ConfigShowJSON exercises the §2 carve-out: `slck config show
-// --json` is the only JSON surface in slck after #173. Drives the real
+// TestNoLeak_ConfigShowJSON exercises the §2 carve-out `slck config show
+// --json`, one of slck's two JSON surfaces after #173 (the other is
+// `auth key --json`, TestNoLeak_AuthKey). Drives the real
 // command with the local --json flag.
 func TestNoLeak_ConfigShowJSON(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed(t)
 	c := cfgcmd.NewCmd()
 	c.SetArgs([]string{"show", "--json"})
@@ -109,6 +114,7 @@ func TestNoLeak_ConfigShowJSON(t *testing.T) {
 func TestNoLeak_DeleteTokenAndClear(t *testing.T) {
 	for _, args := range [][]string{{"delete-token", "--force"}, {"clear"}, {"clear", "--all"}} {
 		testutil.Setup(t)
+		testprofile.Use(t, "default")
 		seed(t)
 		c := cfgcmd.NewCmd()
 		c.SetArgs(args)
@@ -119,6 +125,7 @@ func TestNoLeak_DeleteTokenAndClear(t *testing.T) {
 
 func TestNoLeak_SetCredentialStdin(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	c := setcred.NewCmd()
 	c.SetArgs([]string{"--key", "bot_token", "--stdin"})
 	out := captureAll(t, secret+"\n", func() { _ = c.Execute() })
@@ -127,6 +134,7 @@ func TestNoLeak_SetCredentialStdin(t *testing.T) {
 
 func TestNoLeak_InitFromEnv(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	t.Setenv("NOLEAK_BOT", secret)
 	c := initcmd.NewCmd()
 	c.SetArgs([]string{"--bot-token-from-env", "NOLEAK_BOT", "--no-verify"})
@@ -136,6 +144,7 @@ func TestNoLeak_InitFromEnv(t *testing.T) {
 
 func TestNoLeak_Me(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed(t)
 	c := me.NewCmd()
 	c.SetArgs([]string{})
@@ -146,10 +155,32 @@ func TestNoLeak_Me(t *testing.T) {
 
 func TestNoLeak_ConfigTest(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	seed(t)
 	c := cfgcmd.NewCmd()
 	c.SetArgs([]string{"test"})
 	assertNoLeak(t, "config test", captureAll(t, "", func() { _ = c.Execute() }))
+}
+
+// TestNoLeak_AuthKey reads the canary token through `slck auth key`, the
+// real store (the file backend, which reads it through credstore), in text
+// and JSON: the read succeeds and the token appears nowhere.
+func TestNoLeak_AuthKey(t *testing.T) {
+	for _, args := range [][]string{{"key"}, {"key", "--json"}} {
+		testutil.Setup(t)
+		testprofile.Use(t, "default")
+		seed(t)
+		c := authcmd.NewCmd()
+		c.SetArgs(args)
+		out := captureAll(t, "", func() {
+			c.SetOut(os.Stdout)
+			c.SetErr(os.Stderr)
+			_ = c.Execute()
+		})
+		require.Contains(t, out, "default/bot_token")
+		require.NotContains(t, out, "error")
+		assertNoLeak(t, "auth "+strings.Join(args, " "), out)
+	}
 }
 
 // Representative API command classes: with the canary token in the keyring
@@ -157,9 +188,9 @@ func TestNoLeak_ConfigTest(t *testing.T) {
 // travels only in the Authorization header — assert it never reaches any
 // output channel (incl. error/verbose output).
 func TestNoLeak_APICommandClasses(t *testing.T) {
-	// #173 removed slck's resource-side JSON output; the only JSON surface
-	// is config show --json (covered by TestNoLeak_ConfigShowJSON). No
-	// json toggle here.
+	// #173 removed slck's resource-side JSON output; the JSON surfaces are
+	// config show --json and auth key --json (covered by
+	// TestNoLeak_ConfigShowJSON and TestNoLeak_AuthKey). No json toggle here.
 	cases := []struct {
 		name string
 		cmd  func() *cobra.Command
@@ -171,6 +202,7 @@ func TestNoLeak_APICommandClasses(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			testutil.Setup(t)
+			testprofile.Use(t, "default")
 			seed(t)
 			c := tc.cmd()
 			c.SetArgs(tc.args)
@@ -184,5 +216,36 @@ func TestNoLeak_APICommandClasses(t *testing.T) {
 			require.NotContains(t, execErr.Error(), "unknown command")
 			assertNoLeak(t, tc.name, out)
 		})
+	}
+}
+
+// TestNoLeak_AppConfigToken stores an app configuration token pair through
+// set-credential and reads its status through config show; neither the
+// access token nor the refresh token may appear in any output.
+func TestNoLeak_AppConfigToken(t *testing.T) {
+	const access = "xoxe.xoxp-1-NOLEAK-access-canary-4b7e2a"
+	const refresh = "xoxe-1-NOLEAK-refresh-canary-9d3f61"
+	pairCanaries := []string{access, access[:20], refresh, refresh[:16]}
+	check := func(name, out string) {
+		t.Helper()
+		if leak := credstore.NoLeakAssertion([]byte(out), pairCanaries...); leak != nil {
+			t.Fatalf("%s leaked the app configuration token (%v).\n--- captured ---\n%s", name, leak, out)
+		}
+	}
+
+	testutil.Setup(t)
+	testprofile.Use(t, "default")
+	set := setcred.NewCmd()
+	set.SetArgs([]string{"--key", "app_config_token", "--stdin"})
+	check("set-credential app_config_token", captureAll(t,
+		`{"token": "`+access+`", "refresh_token": "`+refresh+`", "exp": 1790043200}`+"\n",
+		func() { _ = set.Execute() }))
+
+	for _, args := range [][]string{{"show"}, {"show", "--json"}} {
+		c := cfgcmd.NewCmd()
+		c.SetArgs(args)
+		out := captureAll(t, "", func() { _ = c.Execute() })
+		require.Contains(t, out, "2026-")
+		check("config "+strings.Join(args, " "), out)
 	}
 }

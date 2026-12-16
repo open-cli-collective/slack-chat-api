@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -67,22 +68,22 @@ func NewBotClient() (*Client, error) {
 // 3. If SLCK_AS_USER env var is "true" or "1", uses user token
 // 4. Default: uses bot token
 func New() (*Client, error) {
-	// If flag was explicitly set (not nil), use that
-	if useUserToken != nil {
-		if *useUserToken {
-			return NewUserClient()
-		}
-		return NewBotClient()
-	}
-
-	// Not explicitly set, check environment variable
-	envValue := os.Getenv("SLCK_AS_USER")
-	if envValue == "true" || envValue == "1" {
+	if UsesUserToken() {
 		return NewUserClient()
 	}
-
-	// Default to bot token
 	return NewBotClient()
+}
+
+// UsesUserToken reports whether New reads the user token rather than the
+// bot token, in New's priority order.
+func UsesUserToken() bool {
+	// If flag was explicitly set (not nil), use that
+	if useUserToken != nil {
+		return *useUserToken
+	}
+	// Not explicitly set, check environment variable
+	envValue := os.Getenv("SLCK_AS_USER")
+	return envValue == "true" || envValue == "1"
 }
 
 // NewWithConfig creates a new Slack client with custom configuration.
@@ -626,7 +627,8 @@ func (c *Client) OpenDM(userID string) (string, error) {
 // SendMessage sends a message to a channel.
 // Text can be empty if blocks are provided (Slack API allows this).
 // The unfurl parameter controls whether link previews are shown (unfurl_links and unfurl_media).
-func (c *Client) SendMessage(channel, text, threadTS string, blocks []interface{}, unfurl bool) (*Message, error) {
+// broadcast sets reply_broadcast, which also posts a thread reply to the channel; it only applies with threadTS.
+func (c *Client) SendMessage(channel, text, threadTS string, blocks []interface{}, unfurl, broadcast bool) (*Message, error) {
 	data := map[string]interface{}{
 		"channel":      channel,
 		"unfurl_links": unfurl,
@@ -638,6 +640,9 @@ func (c *Client) SendMessage(channel, text, threadTS string, blocks []interface{
 	}
 	if threadTS != "" {
 		data["thread_ts"] = threadTS
+		if broadcast {
+			data["reply_broadcast"] = true
+		}
 	}
 	if len(blocks) > 0 {
 		data["blocks"] = blocks
@@ -826,6 +831,32 @@ func (c *Client) RemoveReaction(channel, timestamp, name string) error {
 	return err
 }
 
+// GetReactions returns the reactions on a message, with full set so Slack
+// returns every reaction. Each reaction's users may not list everyone who
+// reacted, but always lists the token's own user when they did; Count is
+// the full number.
+func (c *Client) GetReactions(channel, timestamp string) ([]Reaction, error) {
+	params := url.Values{}
+	params.Set("channel", channel)
+	params.Set("timestamp", timestamp)
+	params.Set("full", "true")
+
+	body, err := c.get("reactions.get", params)
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		Message struct {
+			Reactions []Reaction `json:"reactions"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, err
+	}
+	return result.Message.Reactions, nil
+}
+
 // ListEmoji returns a map of custom emoji names to their URLs.
 // Aliases have URLs prefixed with "alias:".
 func (c *Client) ListEmoji() (map[string]string, error) {
@@ -949,6 +980,42 @@ func (c *Client) UnarchiveChannel(channel string) error {
 	return err
 }
 
+// JoinChannel adds the caller to a public channel. It reports whether the
+// caller was already a member, which Slack signals with an
+// already_in_channel warning rather than an error, alongside any others.
+func (c *Client) JoinChannel(channel string) (alreadyMember bool, err error) {
+	body, err := c.post("conversations.join", map[string]interface{}{"channel": channel})
+	if err != nil {
+		return false, err
+	}
+	var resp struct {
+		ResponseMetadata struct {
+			Warnings []string `json:"warnings"`
+		} `json:"response_metadata"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return false, err
+	}
+	return slices.Contains(resp.ResponseMetadata.Warnings, "already_in_channel"), nil
+}
+
+// LeaveChannel removes the caller from a channel. It reports whether the
+// caller was not a member, which Slack signals with not_in_channel on a
+// successful response.
+func (c *Client) LeaveChannel(channel string) (notMember bool, err error) {
+	body, err := c.post("conversations.leave", map[string]interface{}{"channel": channel})
+	if err != nil {
+		return false, err
+	}
+	var resp struct {
+		NotInChannel bool `json:"not_in_channel"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return false, err
+	}
+	return resp.NotInChannel, nil
+}
+
 // SetChannelTopic sets the channel topic
 func (c *Client) SetChannelTopic(channel, topic string) error {
 	data := map[string]interface{}{
@@ -1042,11 +1109,15 @@ type CompleteUploadExternalFile struct {
 	Title string `json:"title,omitempty"`
 }
 
-// CompleteUploadExternal finalizes the file upload and shares to channels/threads
+// CompleteUploadExternal finalizes the file upload and shares it to a
+// channel or thread. With no channel the file is not shared: it stays
+// private to the uploader until a message refers to it.
 func (c *Client) CompleteUploadExternal(files []CompleteUploadExternalFile, channelID, threadTS, initialComment string) error {
 	data := map[string]interface{}{
-		"files":      files,
-		"channel_id": channelID,
+		"files": files,
+	}
+	if channelID != "" {
+		data["channel_id"] = channelID
 	}
 	if threadTS != "" {
 		data["thread_ts"] = threadTS

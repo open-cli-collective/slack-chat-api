@@ -56,7 +56,7 @@ func TestWrapError(t *testing.T) {
 			name:       "user_not_found includes list hint",
 			operation:  "get user",
 			inputErr:   fmt.Errorf("user_not_found"),
-			wantHint:   "slck users list",
+			wantHint:   "slck --profile <name> users list",
 			shouldHint: true,
 		},
 		{
@@ -189,4 +189,19 @@ func TestWrapError_OperationContext(t *testing.T) {
 	assert.True(t, len(errStr) > 0)
 	assert.Contains(t, errStr, "archive channel C123")
 	assert.Contains(t, errStr, "already_archived")
+}
+
+func TestWrapScopeError(t *testing.T) {
+	assert.NoError(t, WrapScopeError("pin message", "pins:write", nil))
+
+	err := WrapScopeError("pin message", "pins:write", fmt.Errorf("slack API error: missing_scope"))
+	require.Error(t, err)
+	assert.Equal(t, "pin message: slack API error: missing_scope\n"+
+		"Hint: The token is missing the pins:write scope. Add pins:write to the app's Bot Token Scopes "+
+		"(or User Token Scopes for --as-user) at api.slack.com/apps, then reinstall the app to the workspace.", err.Error())
+
+	err = WrapScopeError("pin message", "pins:write", fmt.Errorf("slack API error: channel_not_found"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Verify the channel ID is correct")
+	assert.NotContains(t, err.Error(), "pins:write")
 }

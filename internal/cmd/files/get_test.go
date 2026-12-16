@@ -56,7 +56,7 @@ func TestRunGet_Success(t *testing.T) {
 	assert.Contains(t, out, "Title: Quarterly report\n")
 	assert.Contains(t, out, "Type: pdf\n")
 	assert.Contains(t, out, "Size: 59.2 KB\n")
-	assert.Contains(t, out, "Download: slck files download F0ABC123\n")
+	assert.Contains(t, out, "Download: slck --profile <name> files download F0ABC123\n")
 	// No multi-space alignment leaks in.
 	assert.NotContains(t, out, "ID:        ")
 }

@@ -1,12 +1,11 @@
 package messages
 
 import (
-	"strings"
-
 	"github.com/spf13/cobra"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
+	"github.com/open-cli-collective/slack-chat-api/internal/render"
 	"github.com/open-cli-collective/slack-chat-api/internal/validate"
 )
 
@@ -21,7 +20,14 @@ func newThreadCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "thread <channel> <thread-ts>",
 		Short: "Get thread replies",
-		Args:  cobra.ExactArgs(2),
+		Long: `Get a thread's messages: its parent, then its replies.
+
+With --output table, each message is one row of a pipe-delimited table
+(TS | USER_ID | USER | TEXT): its ts, its author's user id ("-" when a bot
+or app posted without one), the author's name, and the whole text on one
+line, with newlines as spaces and "|" as "¦". Reactions and files are left
+out of the table, and a thread with no messages prints the header alone.`,
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runThread(args[0], args[1], opts, nil)
 		},
@@ -56,7 +62,7 @@ func runThread(channel, threadTS string, opts *threadOptions, c *client.Client) 
 		return err
 	}
 
-	if len(messages) == 0 {
+	if len(messages) == 0 && output.OutputFormat != output.FormatTable {
 		output.Println("No replies found")
 		return nil
 	}
@@ -65,33 +71,14 @@ func runThread(channel, threadTS string, opts *threadOptions, c *client.Client) 
 	return nil
 }
 
-// renderMessageList prints "[ts] user: body" lines for each message, with
-// continuation indentation for multi-line bodies, edited markers, and file
-// attachment lines. Shared between `messages thread` and `messages read`.
+// renderMessageList prints the messages as render.MessageList formats them,
+// or under --output table as render.MessageTable lists them, a header alone
+// when there are none.
 func renderMessageList(messages []client.Message, resolver *client.UserResolver) {
-	for _, m := range messages {
-		ts := formatTimestamp(m.TS)
-		body, preserveNewlines := messageBody(m, resolver)
-		var text string
-		if preserveNewlines {
-			text = indentContinuation(body)
-		} else {
-			text = flatten(body)
-		}
-		name := messageAuthor(m, resolver)
-		edited := ""
-		if m.Edited != nil {
-			edited = " [edited]"
-		}
-		if edited != "" {
-			if idx := strings.Index(text, "\n"); idx >= 0 {
-				text = text[:idx] + edited + text[idx:]
-				edited = ""
-			}
-		}
-		output.Printf("[%s] %s: %s%s\n", ts, name, text, edited)
-		if files := renderFiles(m.Files); files != "" {
-			output.Printf("%s", files)
-		}
+	if output.OutputFormat == output.FormatTable {
+		headers, rows := render.MessageTable(messages, resolver)
+		output.SearchTable(headers, rows, 0)
+		return
 	}
+	output.Printf("%s", render.MessageList(messages, resolver))
 }
