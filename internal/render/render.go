@@ -98,7 +98,7 @@ func Files(files []client.File) string {
 			b.WriteString(", ")
 		}
 		b.WriteString(output.HumanSize(f.Size))
-		b.WriteString(") — slck files download ")
+		b.WriteString(") — slck --profile <name> files download ")
 		b.WriteString(f.ID)
 		b.WriteString("\n")
 	}
@@ -130,6 +130,23 @@ func Reactions(reactions []client.Reaction, resolver *client.UserResolver) strin
 		parts = append(parts, part)
 	}
 	return "\treactions: " + strings.Join(parts, ", ") + "\n"
+}
+
+// MessageTable lists messages as a table, one row per message: its ts, its
+// author's user id ("-" for a bot or app that posted without one), the
+// author's name, and its body. Shared by `messages thread` and `messages
+// read` under --output table.
+func MessageTable(messages []client.Message, resolver *client.UserResolver) (headers []string, rows [][]string) {
+	rows = make([][]string, 0, len(messages))
+	for _, m := range messages {
+		body, _ := MessageBody(m, resolver)
+		user := m.User
+		if user == "" {
+			user = "-"
+		}
+		rows = append(rows, []string{m.TS, user, MessageAuthor(m, resolver), body})
+	}
+	return []string{"TS", "USER_ID", "USER", "TEXT"}, rows
 }
 
 // MessageList renders "[ts] user: body" lines for each message, with

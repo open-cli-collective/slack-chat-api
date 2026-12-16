@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -120,16 +121,58 @@ func RenderMessage(c MessageContent, resolver MentionResolver) RenderedMessage {
 // case where Slack's text fallback is the joined rendering of every
 // block.
 func textDuplicatesAnyPiece(text string, pieces []string) bool {
-	norm := normalizeWhitespace(text)
-	if norm == "" {
+	keys := dupKeys(text)
+	if keys[0] == "" {
 		return true
 	}
-	for _, p := range pieces {
-		if normalizeWhitespace(p) == norm {
-			return true
+	candidates := make([]string, 0, len(pieces)+1)
+	candidates = append(candidates, pieces...)
+	for _, p := range append(candidates, strings.Join(pieces, "\n")) {
+		for _, k := range dupKeys(p) {
+			if k == keys[0] || k == keys[1] {
+				return true
+			}
 		}
 	}
-	return normalizeWhitespace(strings.Join(pieces, "\n")) == norm
+	return false
+}
+
+// dupKeys is what textDuplicatesAnyPiece compares: s with its whitespace
+// normalized and its style markers left out, as written and with the three
+// characters Slack escapes unescaped. The text field writes styles in
+// mrkdwn (*bold*, _italic_, ~strike~) while rich text renders in Markdown
+// (**bold**, *italic*, ~~strike~~), so the same styled message would
+// otherwise never match its blocks and print twice. The text field and
+// mrkdwn pieces escape <, > and &, and rich text carries them as typed, so
+// a match on either form counts, including an entity someone typed.
+func dupKeys(s string) [2]string {
+	strip := func(s string) string {
+		s = linkKey(s)
+		return normalizeWhitespace(strings.Map(func(r rune) rune {
+			if strings.ContainsRune("*_~`", r) {
+				return -1
+			}
+			return r
+		}, s))
+	}
+	return [2]string{strip(s), strip(strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s))}
+}
+
+var (
+	// A link has a scheme, which also keeps Slack's <@U...>, <#C...> and
+	// <!...> tokens out.
+	mrkdwnLink   = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9+.-]*:[^|>\s]+)\|([^>]*)>`)
+	mrkdwnBare   = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9+.-]*:[^|>\s]+)>`)
+	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([a-zA-Z][a-zA-Z0-9+.-]*:[^)\s]+)\)`)
+)
+
+// linkKey writes each link as its label and its URL, so the text field's
+// mrkdwn link (<url|label>) and rich text's Markdown one ([label](url))
+// compare alike.
+func linkKey(s string) string {
+	s = mrkdwnLink.ReplaceAllString(s, "$2 $1")
+	s = mrkdwnBare.ReplaceAllString(s, "$1")
+	return markdownLink.ReplaceAllString(s, "$1 $2")
 }
 
 func normalizeWhitespace(s string) string {

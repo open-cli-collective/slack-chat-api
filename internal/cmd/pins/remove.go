@@ -18,8 +18,8 @@ func newRemoveCmd() *cobra.Command {
 The timestamp takes the same forms as pins add; pins list prints it in the
 TS column. Unpinning a message that is not pinned succeeds and says so.
 Requires the pins:write scope.`,
-		Example: `  slck pins remove C1234567890 1234567890.123456
-  slck pins remove general 1234567890.123456 --as-user`,
+		Example: `  slck --profile work pins remove C1234567890 1234567890.123456
+  slck --profile work pins remove general 1234567890.123456 --as-user`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)

@@ -26,6 +26,7 @@ func NewCmd() *cobra.Command {
 	cmd.AddCommand(newReadCmd())
 	cmd.AddCommand(newReactCmd())
 	cmd.AddCommand(newUnreactCmd())
+	cmd.AddCommand(newReactionsCmd())
 	cmd.AddCommand(newPermalinkCmd())
 
 	return cmd
@@ -82,7 +83,7 @@ func validateMessageLength(text string, forUpdate bool) error {
 			"message text is %d characters, which exceeds Slack's %d character limit\n"+
 				"The message would be silently truncated by Slack\n\n"+
 				"Alternative:\n"+
-				"  slck canvas create  Create a Slack canvas instead\n\n"+
+				"  slck --profile <name> canvas create  Create a Slack canvas instead\n\n"+
 				"To split into multiple messages, write the content to a file and chunk it yourself",
 			charCount, maxMessageTextLen,
 		)
@@ -92,7 +93,7 @@ func validateMessageLength(text string, forUpdate bool) error {
 			"The message would be silently truncated by Slack\n\n"+
 			"Alternatives:\n"+
 			"  --file <path>       Upload as a file attachment (no length limit)\n"+
-			"  slck canvas create  Create a Slack canvas instead\n\n"+
+			"  slck --profile <name> canvas create  Create a Slack canvas instead\n\n"+
 			"To split into multiple messages, write the content to a file and chunk it yourself",
 		charCount, maxMessageTextLen,
 	)

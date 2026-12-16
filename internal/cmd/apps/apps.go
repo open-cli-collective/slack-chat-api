@@ -49,11 +49,11 @@ func cannotCompare(err error) error {
 
 // appsHints map apps.manifest.* error codes to what to do about them.
 var appsHints = map[string]string{
-	"invalid_auth":     "Slack rejected the app configuration token even after rotating it. Generate a new pair at https://api.slack.com/apps and store it with 'slck set-credential --key app_config_token --stdin'.",
-	"token_expired":    "Slack rejected the app configuration token even after rotating it. Generate a new pair at https://api.slack.com/apps and store it with 'slck set-credential --key app_config_token --stdin'.",
+	"invalid_auth":     "Slack rejected the app configuration token even after rotating it. Generate a new pair at https://api.slack.com/apps and store it with 'slck --profile <name> set-credential --key app_config_token --stdin'.",
+	"token_expired":    "Slack rejected the app configuration token even after rotating it. Generate a new pair at https://api.slack.com/apps and store it with 'slck --profile <name> set-credential --key app_config_token --stdin'.",
 	"invalid_app_id":   "Check the app ID (it starts with A). The configuration token only reaches apps in its own workspace.",
 	"invalid_app":      "Check the app ID (it starts with A). The configuration token only reaches apps in its own workspace.",
-	"invalid_manifest": "Fix the problems listed above and run 'slck apps validate' again.",
+	"invalid_manifest": "Fix the problems listed above and run 'slck --profile <name> apps validate' again.",
 }
 
 // wrap names the operation and adds a hint for known apps.manifest.* errors.
@@ -78,7 +78,7 @@ These commands authenticate with an app configuration token, not the bot or
 user token. Generate one at https://api.slack.com/apps under "Your App
 Configuration Tokens" and store the pair:
 
-  <command that prints the pair as JSON> | slck set-credential --key app_config_token --stdin
+  <command that prints the pair as JSON> | slck --profile work set-credential --key app_config_token --stdin
 
 The JSON is {"token": "xoxe.xoxp-...", "refresh_token": "xoxe-...", "exp": <unix seconds>}.
 slck rotates the pair with tooling.tokens.rotate when the access token is
@@ -100,8 +100,8 @@ func newGetCmd() *cobra.Command {
 		Long: `Print an app's manifest as indented JSON with sorted keys, the form
 the other apps commands read back. The manifest is the document itself, so
 it is printed as JSON whatever --output says.`,
-		Example: `  slck apps get A0123456789 > app-manifest.json
-  slck apps get A0123456789 --to-file app-manifest.json`,
+		Example: `  slck --profile work apps get A0123456789 > app-manifest.json
+  slck --profile work apps get A0123456789 --to-file app-manifest.json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)
@@ -144,8 +144,8 @@ func newValidateCmd() *cobra.Command {
 		Long: `Check a manifest file with apps.manifest.validate. With --app, Slack
 also checks it as an update to that app. Exits 0 when the manifest is valid
 and non-zero, listing each problem, when it is not.`,
-		Example: `  slck apps validate --file app-manifest.json
-  slck apps validate --file app-manifest.yaml --app A0123456789`,
+		Example: `  slck --profile work apps validate --file app-manifest.json
+  slck --profile work apps validate --file app-manifest.yaml --app A0123456789`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)
@@ -180,7 +180,7 @@ key only the file has. Paths are JSON pointers.
 
 Exit status: 0 when they match, 1 when they differ, 2 when the comparison
 could not be made.`,
-		Example: `  slck apps diff A0123456789 --file app-manifest.json`,
+		Example: `  slck --profile work apps diff A0123456789 --file app-manifest.json`,
 		// A mistyped invocation must not exit 1, which means "differs".
 		Args: func(cmd *cobra.Command, args []string) error {
 			return cannotCompare(cobra.ExactArgs(1)(cmd, args))
@@ -234,7 +234,7 @@ Slack returns the new app's client secret, signing secret and verification
 token once. They are never printed: --credentials-file writes them as JSON to
 a new file readable only by you. Without it they are discarded, and the
 Basic Information page of the app still shows them.`,
-		Example: `  slck apps create --file app-manifest.json --credentials-file app-credentials.json`,
+		Example: `  slck --profile work apps create --file app-manifest.json --credentials-file app-credentials.json`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)
@@ -301,8 +301,8 @@ see what changes.
 
 When the change adds or removes scopes, Slack applies them only after the app
 is reinstalled to the workspace, and the command says so.`,
-		Example: `  slck apps diff A0123456789 --file app-manifest.json
-  slck apps update A0123456789 --file app-manifest.json`,
+		Example: `  slck --profile work apps diff A0123456789 --file app-manifest.json
+  slck --profile work apps update A0123456789 --file app-manifest.json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)
@@ -348,7 +348,7 @@ func newDeleteCmd() *cobra.Command {
 undone: the app, its tokens and its installations are gone. Asks for
 confirmation unless --force is given, and refuses to run without --force
 when stdin is not a terminal.`,
-		Example: `  slck apps delete A0123456789`,
+		Example: `  slck --profile work apps delete A0123456789`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmdutil.Quiet(cmd)

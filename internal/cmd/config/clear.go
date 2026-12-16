@@ -18,11 +18,12 @@ func newClearCmd() *cobra.Command {
 	opts := &clearOptions{}
 	cmd := &cobra.Command{
 		Use:   "clear",
-		Short: "Remove stored credentials for the active profile",
-		Long: `Remove the keyring credentials under the active credential_ref
-(§1.7). Scope is the active profile only — other profiles and other CLIs are
-untouched. With --all, also remove config.yml (return to a pre-init state).
-Idempotent and non-interactive.`,
+		Short: "Remove the stored credentials of a profile",
+		Long: `Remove the keyring credentials of the profile --profile names (§1.7).
+Scope is that profile only — other profiles and other CLIs are untouched, and
+the profile stays configured ('slck profiles remove' removes it as well).
+With --all, also remove config.yml, which holds every profile (return to a
+pre-init state). Idempotent and non-interactive.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runClear(opts)
 		},
@@ -35,7 +36,7 @@ func runClear(opts *clearOptions) error {
 	// No-migration open: clear is the §1.8 conflict remediation ("run
 	// config clear then re-run"). Running migration first would return
 	// ErrMigrationConflict before we could delete the keyring entry.
-	st, err := keychain.OpenNoMigrate()
+	st, err := keychain.Open()
 	if err != nil {
 		return err
 	}

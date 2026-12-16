@@ -10,6 +10,7 @@ import (
 	appconfig "github.com/open-cli-collective/slack-chat-api/internal/config"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 // TestRunShow_ReportsKeyringBackendSelector seeds keyring.backend in
@@ -18,10 +19,11 @@ import (
 // runShow.
 func TestRunShow_ReportsKeyringBackendSelector(t *testing.T) {
 	testutil.Setup(t)
-	cfg, err := appconfig.LoadForRuntime()
-	require.NoError(t, err)
-	cfg.Keyring.Backend = "file"
-	require.NoError(t, cfg.Save())
+	testprofile.Use(t, "default")
+	require.NoError(t, appconfig.Edit(func(cfg *appconfig.Config) error {
+		cfg.Keyring.Backend = "file"
+		return nil
+	}))
 
 	// Text output
 	out, err := captureOutput(t, func() error { return runShow(&showOptions{}) })
@@ -48,6 +50,7 @@ func TestRunShow_ReportsKeyringBackendSelector(t *testing.T) {
 // `keyring_backend` key in JSON.
 func TestRunShow_OmitsKeyringBackendWhenUnset(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	// Default config has Keyring.Backend == "".
 
 	out, err := captureOutput(t, func() error { return runShow(&showOptions{}) })
@@ -70,6 +73,7 @@ func TestRunShow_OmitsKeyringBackendWhenUnset(t *testing.T) {
 // --json -o table`) and asserts runShow still emits a JSON envelope.
 func TestRunShow_JSONFlagOverridesGlobalOutput(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	priorFormat := output.OutputFormat
 	output.OutputFormat = output.FormatTable
 	t.Cleanup(func() { output.OutputFormat = priorFormat })
@@ -83,4 +87,23 @@ func TestRunShow_JSONFlagOverridesGlobalOutput(t *testing.T) {
 	if strings.Contains(out, "Credential ref:") || strings.Contains(out, "Backend:") {
 		t.Fatalf("--json leaked human-readable lines: %s", out)
 	}
+}
+
+// TestRunShow_Profile shows the profile's name and ref, and its own
+// workspace, not another profile's.
+func TestRunShow_Profile(t *testing.T) {
+	testutil.Setup(t)
+	testprofile.Add(t, "home")
+	require.NoError(t, appconfig.Edit(func(cfg *appconfig.Config) error {
+		cfg.Profiles["home"] = appconfig.Profile{Workspace: "T0DEFAULT"}
+		return nil
+	}))
+	testprofile.Use(t, "ci")
+
+	out, err := captureOutput(t, func() error { return runShow(&showOptions{}) })
+	require.NoError(t, err)
+
+	require.Contains(t, out, "Profile:        ci\n")
+	require.Contains(t, out, "Credential ref: slack-chat-api/ci\n")
+	require.NotContains(t, out, "T0DEFAULT")
 }

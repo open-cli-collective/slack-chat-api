@@ -7,6 +7,7 @@ import (
 
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 const (
@@ -19,6 +20,7 @@ const (
 // branch resolves and we can assert which token New() selected.
 func TestNew(t *testing.T) {
 	testutil.Setup(t)
+	testprofile.Use(t, "default")
 	st, err := keychain.Open()
 	require.NoError(t, err)
 	require.NoError(t, st.SetBotToken(flagBotTok))

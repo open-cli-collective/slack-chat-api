@@ -94,7 +94,7 @@ func runMy(opts *myOptions, c *client.Client) error {
 
 ### Output Formatting
 
-Resource and mutation-success commands emit text or table only. Per #173, JSON is reserved for local control-plane carve-outs (today only `slck config show --json`). Examples:
+Resource and mutation-success commands emit text or table only. Per #173, JSON is reserved for local control-plane carve-outs (today `slck config show --json` and `slck auth key --json`). Examples:
 
 The durable JSON-vs-text contract is documented in
 [ARCHITECTURE.md](ARCHITECTURE.md#output-contract). In short: JSON preserves

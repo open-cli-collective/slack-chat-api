@@ -106,8 +106,8 @@ func TestRelocate_Equal_NoOp(t *testing.T) {
 }
 
 func TestRelocate_Equal_DefaultOmittedVsExplicit_IsEqual(t *testing.T) {
-	// Old omits credential_ref (semantically DefaultCredentialRef via
-	// applyDefaults); new spells it out. Must classify as equal — not a
+	// Old omits credential_ref (which meant slack-chat-api/default); new
+	// spells it out. Must classify as equal — not a
 	// real user-divergence.
 	oldDir, newDir := reloctest(t)
 	for _, d := range []string{oldDir, newDir} {
@@ -120,7 +120,7 @@ func TestRelocate_Equal_DefaultOmittedVsExplicit_IsEqual(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(newDir, configFileName),
-		[]byte("credential_ref: "+DefaultCredentialRef+"\nworkspace: T1\n"), 0o600); err != nil {
+		[]byte("credential_ref: "+retiredDefaultRef+"\nworkspace: T1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r, err := detectAt(t, oldDir, newDir)
@@ -293,18 +293,17 @@ func TestLoadForRuntime_SoftConflict_ReturnsCanonical(t *testing.T) {
 	if err != nil {
 		t.Fatalf("soft-conflict must return nil err, got %v", err)
 	}
-	if cfg.CredentialRef != "slack-chat-api/new" {
-		t.Errorf("soft-conflict must return new-dir cfg, got CredentialRef=%q", cfg.CredentialRef)
-	}
-	if cfg.Workspace != "T_NEW" {
-		t.Errorf("soft-conflict must return non-default fields too, got Workspace=%q", cfg.Workspace)
+	if p, ok := cfg.Profiles["new"]; !ok || len(cfg.Profiles) != 1 {
+		t.Errorf("soft-conflict must return new-dir cfg, got profiles %v", cfg.ProfileNames())
+	} else if p.Workspace != "T_NEW" {
+		t.Errorf("soft-conflict must return its other fields too, got Workspace=%q", p.Workspace)
 	}
 }
 
 func TestLoadForRuntime_MalformedCanonicalUnderConflict_HardFails(t *testing.T) {
 	// Both old and new present; new is malformed. Runtime must hard-fail
-	// (not warn-and-default) so a corrupt canonical doesn't silently swap
-	// CredentialRef back to the default and mask the corruption.
+	// (not warn-and-default) so a corrupt canonical doesn't silently drop
+	// every profile and mask the corruption.
 	oldDir, newDir := reloctest(t)
 	for _, p := range []struct{ dir, content string }{
 		{oldDir, "credential_ref: slack-chat-api/old\n"},

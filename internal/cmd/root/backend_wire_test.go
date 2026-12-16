@@ -11,6 +11,8 @@ import (
 	cccredstore "github.com/open-cli-collective/cli-common/credstore"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
 const serviceName = "slack-chat-api"
@@ -257,7 +259,13 @@ func TestRootSingleton_RejectsJSON_EndToEnd(t *testing.T) {
 
 	root.SetOut(io.Discard)
 	root.SetErr(io.Discard)
-	root.SetArgs([]string{"channels", "list", "-o", "json"})
+	testutil.Setup(t)
+	testprofile.Add(t, "work")
+	t.Cleanup(func() {
+		resetFlags(root)
+		_ = keychain.SetProfile("")
+	})
+	root.SetArgs([]string{"--profile", "work", "channels", "list", "-o", "json"})
 	root.SilenceErrors = true
 	root.SilenceUsage = true
 

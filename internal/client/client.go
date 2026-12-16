@@ -68,22 +68,22 @@ func NewBotClient() (*Client, error) {
 // 3. If SLCK_AS_USER env var is "true" or "1", uses user token
 // 4. Default: uses bot token
 func New() (*Client, error) {
-	// If flag was explicitly set (not nil), use that
-	if useUserToken != nil {
-		if *useUserToken {
-			return NewUserClient()
-		}
-		return NewBotClient()
-	}
-
-	// Not explicitly set, check environment variable
-	envValue := os.Getenv("SLCK_AS_USER")
-	if envValue == "true" || envValue == "1" {
+	if UsesUserToken() {
 		return NewUserClient()
 	}
-
-	// Default to bot token
 	return NewBotClient()
+}
+
+// UsesUserToken reports whether New reads the user token rather than the
+// bot token, in New's priority order.
+func UsesUserToken() bool {
+	// If flag was explicitly set (not nil), use that
+	if useUserToken != nil {
+		return *useUserToken
+	}
+	// Not explicitly set, check environment variable
+	envValue := os.Getenv("SLCK_AS_USER")
+	return envValue == "true" || envValue == "1"
 }
 
 // NewWithConfig creates a new Slack client with custom configuration.
@@ -831,6 +831,32 @@ func (c *Client) RemoveReaction(channel, timestamp, name string) error {
 	return err
 }
 
+// GetReactions returns the reactions on a message, with full set so Slack
+// returns every reaction. Each reaction's users may not list everyone who
+// reacted, but always lists the token's own user when they did; Count is
+// the full number.
+func (c *Client) GetReactions(channel, timestamp string) ([]Reaction, error) {
+	params := url.Values{}
+	params.Set("channel", channel)
+	params.Set("timestamp", timestamp)
+	params.Set("full", "true")
+
+	body, err := c.get("reactions.get", params)
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		Message struct {
+			Reactions []Reaction `json:"reactions"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, err
+	}
+	return result.Message.Reactions, nil
+}
+
 // ListEmoji returns a map of custom emoji names to their URLs.
 // Aliases have URLs prefixed with "alias:".
 func (c *Client) ListEmoji() (map[string]string, error) {
@@ -1083,11 +1109,15 @@ type CompleteUploadExternalFile struct {
 	Title string `json:"title,omitempty"`
 }
 
-// CompleteUploadExternal finalizes the file upload and shares to channels/threads
+// CompleteUploadExternal finalizes the file upload and shares it to a
+// channel or thread. With no channel the file is not shared: it stays
+// private to the uploader until a message refers to it.
 func (c *Client) CompleteUploadExternal(files []CompleteUploadExternalFile, channelID, threadTS, initialComment string) error {
 	data := map[string]interface{}{
-		"files":      files,
-		"channel_id": channelID,
+		"files": files,
+	}
+	if channelID != "" {
+		data["channel_id"] = channelID
 	}
 	if threadTS != "" {
 		data["thread_ts"] = threadTS

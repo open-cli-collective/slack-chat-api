@@ -19,7 +19,7 @@ func newLeaveCmd() *cobra.Command {
 		Short: "Leave a channel as the token's user or bot",
 		Long: `Leave a channel as the identity of the token in use. Leaving is
 idempotent, and a public channel can be joined again with "slck channels join".`,
-		Example: `  slck channels leave general --as-user`,
+		Example: `  slck --profile work channels leave general --as-user`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runLeave(args[0], opts, nil)

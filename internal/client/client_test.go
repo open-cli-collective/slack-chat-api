@@ -1760,3 +1760,47 @@ func TestLeaveChannelReportsMissingMembership(t *testing.T) {
 		})
 	}
 }
+
+func TestClient_CompleteUploadExternal_SharesOnlyWhereAsked(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		channel string
+		thread  string
+		comment string
+		want    map[string]bool
+	}{
+		{"to a thread", "C123", "1790000000.000100", "Files for review", map[string]bool{"files": true, "channel_id": true, "thread_ts": true, "initial_comment": true}},
+		{"nowhere", "", "", "", map[string]bool{"files": true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body map[string]interface{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasSuffix(r.URL.Path, "files.completeUploadExternal") {
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true})
+			}))
+			defer server.Close()
+			c := NewWithConfig(server.URL, "test-token", nil)
+			if err := c.CompleteUploadExternal([]CompleteUploadExternalFile{{ID: "F1", Title: "a.png"}}, tc.channel, tc.thread, tc.comment); err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]bool{}
+			for k := range body {
+				got[k] = true
+			}
+			if len(got) != len(tc.want) {
+				t.Errorf("sent %v, want the keys %v", body, tc.want)
+			}
+			for k := range tc.want {
+				if !got[k] {
+					t.Errorf("missing %s in %v", k, body)
+				}
+			}
+			if tc.channel != "" && body["channel_id"] != tc.channel {
+				t.Errorf("channel_id = %v", body["channel_id"])
+			}
+		})
+	}
+}

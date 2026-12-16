@@ -49,13 +49,13 @@ Search modifiers (can also use flags below):
   has:reaction   Messages with reactions
 
 Examples:
-  slck search messages "quarterly report"
-  slck search messages "bug fix" --in "#engineering"
-  slck search messages "project update" --from "@alice"
-  slck search messages "deployment" --after 2025-01-01
-  slck search messages "test" --scope public
-  slck search messages "meeting" --has-link --has-reaction
-  slck search messages "release notes" --full`,
+  slck --profile work search messages "quarterly report"
+  slck --profile work search messages "bug fix" --in "#engineering"
+  slck --profile work search messages "project update" --from "@alice"
+  slck --profile work search messages "deployment" --after 2025-01-01
+  slck --profile work search messages "test" --scope public
+  slck --profile work search messages "meeting" --has-link --has-reaction
+  slck --profile work search messages "release notes" --full`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runSearchMessages(args[0], opts, nil)

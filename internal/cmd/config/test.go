@@ -79,7 +79,7 @@ func runTest(opts *testOptions, botClient *client.Client, userClient *client.Cli
 
 	if !anySuccess {
 		output.Println()
-		output.Println("No valid tokens configured. Run 'slck init' to configure.")
+		output.Println("No valid tokens configured. Run 'slck --profile <name> init' to configure.")
 	}
 
 	return nil
