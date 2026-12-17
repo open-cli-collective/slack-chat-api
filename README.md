@@ -743,6 +743,7 @@ slck --profile work messages history C1234567890
 slck --profile work messages history C1234567890 --limit 50
 slck --profile work messages history C1234567890 --oldest 1234567890.000000  # After this time
 slck --profile work messages history C1234567890 --latest 1234567890.000000  # Before this time
+slck --profile work messages history C1234567890 --limit 5 --full  # Whole text, not cut to 80 characters
 
 # Get thread replies
 slck --profile work messages thread C1234567890 1234567890.123456

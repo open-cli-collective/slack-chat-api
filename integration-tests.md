@@ -154,6 +154,7 @@ These tests don't modify anything. Safe to run anytime.
 | 1 | `slck --profile work messages history $TEST_CHANNEL_ID` | Table with timestamp, user, text |
 | 2 | `slck --profile work messages history $TEST_CHANNEL_ID --limit 5` | Exactly 5 messages |
 | 3 | `slck --profile work messages history $TEST_CHANNEL_ID -o json` | ~~Valid JSON output~~ (#173 removed) — errors: invalid output format |
+| 4 | `slck --profile work messages history $TEST_CHANNEL_ID --limit 5 --full` | Each message's whole text, none cut to 80 characters; non-ASCII text prints whole, with no broken characters |
 
 ### 2.5 Output Formats
 

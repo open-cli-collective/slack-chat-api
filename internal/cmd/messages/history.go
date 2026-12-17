@@ -5,12 +5,14 @@ import (
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
+	"github.com/open-cli-collective/slack-chat-api/internal/render"
 )
 
 type historyOptions struct {
 	limit  int
 	oldest string
 	latest string
+	full   bool
 }
 
 func newHistoryCmd() *cobra.Command {
@@ -19,7 +21,12 @@ func newHistoryCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "history <channel>",
 		Short: "Get channel message history",
-		Args:  cobra.ExactArgs(1),
+		Long: `Get a channel's recent messages.
+
+By default each message is one line, its text cut to 80 characters. With
+--full, each message prints with its whole text, as messages thread prints
+it: rich-text messages keep their line breaks, indented under the first line.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runHistory(args[0], opts, nil)
 		},
@@ -28,6 +35,7 @@ func newHistoryCmd() *cobra.Command {
 	cmd.Flags().IntVar(&opts.limit, "limit", 20, "Maximum messages to return")
 	cmd.Flags().StringVar(&opts.oldest, "oldest", "", "Only messages after this timestamp")
 	cmd.Flags().StringVar(&opts.latest, "latest", "", "Only messages before this timestamp")
+	cmd.Flags().BoolVar(&opts.full, "full", false, "Print each message's full text instead of one line cut to 80 characters (output can be large; pair with a small --limit)")
 
 	return cmd
 }
@@ -58,6 +66,10 @@ func runHistory(channel string, opts *historyOptions, c *client.Client) error {
 	}
 
 	resolver := client.NewUserResolver(c)
+	if opts.full {
+		output.Printf("%s", render.MessageList(messages, resolver))
+		return nil
+	}
 	for _, m := range messages {
 		ts := formatTimestamp(m.TS)
 		// Compact view — truncation inherently flattens, so the

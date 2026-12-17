@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -162,6 +163,18 @@ func TestTruncate(t *testing.T) {
 			input:    "",
 			maxLen:   10,
 			expected: "",
+		},
+		{
+			name:     "non-ASCII under the limit by characters",
+			input:    strings.Repeat("я", 50),
+			maxLen:   80,
+			expected: strings.Repeat("я", 50),
+		},
+		{
+			name:     "non-ASCII cut between characters",
+			input:    strings.Repeat("я", 100),
+			maxLen:   80,
+			expected: strings.Repeat("я", 77) + "...",
 		},
 	}
 
@@ -2862,4 +2875,59 @@ func TestRunThread_TableWithNoMessagesIsTheHeaderAlone(t *testing.T) {
 		require.NoError(t, runRead("C123/1234567890.123456", &readOptions{limit: 100}, c))
 	})
 	assert.Equal(t, "TS | USER_ID | USER | TEXT\nTS | USER_ID | USER | TEXT\n", out)
+}
+
+func historyServer(t *testing.T, text string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/conversations.history":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok": true,
+				"messages": []map[string]interface{}{
+					{"ts": "1234567890.123456", "user": "U001", "text": text},
+				},
+			})
+		case "/users.info":
+			mockUserInfoHandler(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestRunHistory_NonASCIIStaysValidUTF8(t *testing.T) {
+	// 50 Cyrillic characters are 100 bytes: under the 80-character limit,
+	// so the whole text prints, with no character cut in half.
+	text := strings.Repeat("я", 50)
+	c := client.NewWithConfig(historyServer(t, text).URL, "test-token", nil)
+
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runHistory("C123", &historyOptions{limit: 20}, c))
+	})
+	assert.True(t, utf8.ValidString(out), "output is not valid UTF-8: %q", out)
+	assert.Contains(t, out, text)
+	assert.NotContains(t, out, "...")
+}
+
+func TestRunHistory_FullPrintsWholeText(t *testing.T) {
+	text := "First line of a long message that goes well past the eighty character limit of history.\nSecond line ends with END-OF-MESSAGE."
+	c := client.NewWithConfig(historyServer(t, text).URL, "test-token", nil)
+
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runHistory("C123", &historyOptions{limit: 20, full: true}, c))
+	})
+	assert.Contains(t, out, "First line of a long message that goes well past the eighty character limit of history. Second line ends with END-OF-MESSAGE.")
+	assert.NotContains(t, out, "...")
+}
+
+func TestRunHistory_DefaultStillCutsLongText(t *testing.T) {
+	text := strings.Repeat("x", 200)
+	c := client.NewWithConfig(historyServer(t, text).URL, "test-token", nil)
+
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runHistory("C123", &historyOptions{limit: 20}, c))
+	})
+	assert.Contains(t, out, strings.Repeat("x", 77)+"...")
+	assert.NotContains(t, out, strings.Repeat("x", 78))
 }

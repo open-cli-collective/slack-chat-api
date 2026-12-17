@@ -43,14 +43,16 @@ var (
 	renderReactions    = render.Reactions
 )
 
-// truncate shortens a string to maxLen, replacing newlines with spaces
+// truncate shortens a string to maxLen characters, replacing newlines with
+// spaces. It counts and cuts characters, not bytes, so text outside ASCII is
+// never cut in the middle of a character.
 func truncate(s string, maxLen int) string {
 	// Replace newlines with spaces
 	s = strings.ReplaceAll(s, "\n", " ")
-	if len(s) <= maxLen {
+	if utf8.RuneCountInString(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen-3] + "..."
+	return string([]rune(s)[:maxLen-3]) + "..."
 }
 
 // unescapeShellChars removes backslash escaping from common shell-escaped characters.
