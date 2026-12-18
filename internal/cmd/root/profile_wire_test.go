@@ -43,12 +43,23 @@ func resetFlags(cmd *cobra.Command) {
 	}
 }
 
+// keepSilence restores the Silence fields of cmd's tree when t ends, since a
+// RunE leaves its command quiet on the singleton tree.
+func keepSilence(t *testing.T, cmd *cobra.Command) {
+	usage, errs := cmd.SilenceUsage, cmd.SilenceErrors
+	t.Cleanup(func() { cmd.SilenceUsage, cmd.SilenceErrors = usage, errs })
+	for _, c := range cmd.Commands() {
+		keepSilence(t, c)
+	}
+}
+
 // run executes the shipped command tree as the binary would, returning its
 // output and the exit status Execute would end with.
 func run(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	root := Command()
 	resetFlags(root)
+	keepSilence(t, root)
 	t.Cleanup(func() {
 		resetFlags(root)
 		_ = keychain.SetProfile("")

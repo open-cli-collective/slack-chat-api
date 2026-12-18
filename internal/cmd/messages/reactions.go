@@ -6,7 +6,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
-	"github.com/open-cli-collective/slack-chat-api/internal/cmd/cmdutil"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/validate"
 )
@@ -31,7 +30,6 @@ or the message's Slack URL. Requires the reactions:read scope.`,
   slck --profile work messages reactions general 1234567890.123456 --as-user`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cmdutil.Quiet(cmd)
 			return runReactions(args[0], args[1], nil)
 		},
 	}

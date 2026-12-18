@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmd/cmdutil"
 	"github.com/open-cli-collective/slack-chat-api/internal/keychain"
 )
 
@@ -44,6 +45,7 @@ func opened(quiet keychain.QuietOutcome, got *string) opener {
 func run(t *testing.T, open opener, args ...string) (string, string, int) {
 	t.Helper()
 	cmd := newKeyCmd(open)
+	cmdutil.QuietRunErrors(cmd)
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)

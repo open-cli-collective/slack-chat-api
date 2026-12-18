@@ -203,6 +203,9 @@ func init() {
 
 	// --profile and `profiles`, after the persistent flags above.
 	quietTree(profilecmd.Attach(rootCmd, appconfig.Bin, profileHost{deleteBundle: keychain.DeleteBundle}))
+
+	// Last in init: it wraps only the RunEs that exist when it runs.
+	cmdutil.QuietRunErrors(rootCmd)
 }
 
 // quietTree makes cmd and its subcommands print a runtime error once, through
