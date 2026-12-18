@@ -161,14 +161,6 @@ func validateSearchOptions(count, page int, sort, sortDir string) error {
 	return nil
 }
 
-func truncateText(s string, maxLen int) string {
-	// Remove newlines for cleaner table display
-	s = strings.ReplaceAll(s, "\n", " ")
-	s = strings.ReplaceAll(s, "\r", "")
-
-	return output.TruncateRunes(s, maxLen)
-}
-
 func formatTimestamp(ts string) string {
 	// Slack timestamps are Unix timestamps with microseconds (e.g., "1234567890.123456")
 	parts := strings.Split(ts, ".")
