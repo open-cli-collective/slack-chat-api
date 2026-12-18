@@ -21,7 +21,7 @@ make clean      # remove build artifacts
 make install    # install to /usr/local/bin
 ```
 
-On macOS outside CI, `make build` signs `slck` with your Apple Development certificate as `org.open-cli-collective.slck`, so a rebuilt binary keeps its own Keychain access (native reads, writes and deletes) instead of asking again. Set `LOCAL_CODESIGN=0` to skip it, for example before building a branch you have not reviewed, or `LOCAL_CODESIGN_IDENTITY` to pick a certificate by name or SHA-1 when you have several. See cli-common [distribution.md](https://github.com/open-cli-collective/cli-common/blob/main/docs/distribution.md).
+On macOS outside CI, `make build` signs `slck` with your Apple Development certificate as `org.open-cli-collective.slck`, so a rebuilt binary keeps its own Keychain access (native reads, writes and deletes) instead of asking again. Set `LOCAL_CODESIGN=0` to skip it or `LOCAL_CODESIGN_IDENTITY` to pick a certificate by name or SHA-1 when you have several. See cli-common [distribution.md](https://github.com/open-cli-collective/cli-common/blob/main/docs/distribution.md).
 
 ## Repo Structure
 
