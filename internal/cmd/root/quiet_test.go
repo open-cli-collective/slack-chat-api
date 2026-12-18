@@ -1,61 +1,39 @@
 package root
 
 import (
-	"bytes"
-	"errors"
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil"
+	"github.com/open-cli-collective/slack-chat-api/internal/testutil/testprofile"
 )
 
-func quietTestTree() (*cobra.Command, *bytes.Buffer) {
-	parent := &cobra.Command{Use: "slck"}
-	child := &cobra.Command{
-		Use:  "get <id>",
-		Args: cobra.ExactArgs(1),
-		RunE: func(*cobra.Command, []string) error { return errors.New("slack API error: user_not_found") },
-	}
-	parent.AddCommand(child)
-	quietRunErrors(parent)
-	var out bytes.Buffer
-	parent.SetOut(&out)
-	parent.SetErr(&out)
-	return parent, &out
+// A runtime error from a shipped subcommand prints once, without usage. Cobra
+// writes usage to the command's out writer, so both streams are checked.
+func TestRuntimeErrorPrintsNoUsage(t *testing.T) {
+	testutil.Setup(t)
+	testprofile.Add(t, "work")
+
+	stdout, stderr, code := run(t, "--profile", "work", "pins", "add", "C1234567890", "not-a-timestamp")
+	assert.Equal(t, 1, code, stderr)
+	assert.Equal(t, 1, strings.Count(stderr, "invalid timestamp"), stderr)
+	assert.NotContains(t, stdout+stderr, "Usage:")
 }
 
-func TestQuietRunErrors_RuntimeErrorPrintsNoUsage(t *testing.T) {
-	cmd, out := quietTestTree()
-	cmd.SetArgs([]string{"get", "U1"})
+// Flag, argument and root flag-value errors still print usage.
+func TestUsageErrorsPrintUsage(t *testing.T) {
+	testutil.Setup(t)
+	testprofile.Add(t, "work")
 
-	if err := cmd.Execute(); err == nil || err.Error() != "slack API error: user_not_found" {
-		t.Fatalf("err = %v, want the RunE error", err)
-	}
-	if out.Len() != 0 {
-		t.Errorf("cobra printed %q; want nothing, so exitCode prints the error alone", out.String())
-	}
-}
-
-func TestQuietRunErrors_ArgumentErrorPrintsUsage(t *testing.T) {
-	cmd, out := quietTestTree()
-	cmd.SetArgs([]string{"get"})
-
-	if err := cmd.Execute(); err == nil {
-		t.Fatal("want an argument error")
-	}
-	if !strings.Contains(out.String(), "Usage:") {
-		t.Errorf("output %q lacks the usage text", out.String())
-	}
-}
-
-func TestQuietRunErrors_FlagErrorPrintsUsage(t *testing.T) {
-	cmd, out := quietTestTree()
-	cmd.SetArgs([]string{"get", "U1", "--bogus"})
-
-	if err := cmd.Execute(); err == nil {
-		t.Fatal("want a flag error")
-	}
-	if !strings.Contains(out.String(), "Usage:") {
-		t.Errorf("output %q lacks the usage text", out.String())
+	for _, args := range [][]string{
+		{"--profile", "work", "pins", "add", "C1234567890"},
+		{"--profile", "work", "pins", "add", "C1234567890", "1.1", "--bogus"},
+		{"--profile", "work", "--output", "bogus", "pins", "add", "C1234567890", "1.1"},
+	} {
+		stdout, stderr, code := run(t, args...)
+		assert.Equal(t, 1, code, "%v: %s", args, stderr)
+		assert.Contains(t, stdout+stderr, "Usage:", args)
 	}
 }

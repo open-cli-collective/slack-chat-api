@@ -92,7 +92,6 @@ configuration could not be read; 2 on a usage error.`,
 			}, opts.json, cmd.OutOrStdout(), cmd.ErrOrStderr()))
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cmdutil.Quiet(cmd)
 			if open == nil {
 				open = openStore
 			}

@@ -50,8 +50,10 @@ slack-chat-api/
 - Register new commands from the resource root command.
 - Add tests around the command runner with a mock or injectable client.
 - A runtime error (anything `RunE` returns) prints once, with its hint and
-  without the usage text: the root command wraps every `RunE` in
-  `cmdutil.Quiet`. Flag and argument errors still print usage.
+  without the usage text: the root command wraps every `RunE` with
+  `cmdutil.QuietRunErrors` as the last step of its `init`. Flag and argument
+  errors still print usage. A test that runs a subcommand without the root
+  calls `cmdutil.QuietRunErrors` on it first.
 
 ## Output Contract
 

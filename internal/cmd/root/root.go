@@ -204,22 +204,8 @@ func init() {
 	// --profile and `profiles`, after the persistent flags above.
 	quietTree(profilecmd.Attach(rootCmd, appconfig.Bin, profileHost{deleteBundle: keychain.DeleteBundle}))
 
-	quietRunErrors(rootCmd)
-}
-
-// quietRunErrors makes every command in the tree quiet once its RunE starts:
-// by then the flags and arguments parsed, so a failure is a runtime error that
-// Execute's exitCode prints alone. Flag and argument errors still print usage.
-func quietRunErrors(cmd *cobra.Command) {
-	if run := cmd.RunE; run != nil {
-		cmd.RunE = func(c *cobra.Command, args []string) error {
-			cmdutil.Quiet(c)
-			return run(c, args)
-		}
-	}
-	for _, c := range cmd.Commands() {
-		quietRunErrors(c)
-	}
+	// Last in init: it wraps only the RunEs that exist when it runs.
+	cmdutil.QuietRunErrors(rootCmd)
 }
 
 // quietTree makes cmd and its subcommands print a runtime error once, through
