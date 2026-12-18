@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/render"
 )
 
@@ -43,16 +44,9 @@ var (
 	renderReactions    = render.Reactions
 )
 
-// truncate shortens a string to maxLen characters, replacing newlines with
-// spaces. It counts and cuts characters, not bytes, so text outside ASCII is
-// never cut in the middle of a character.
+// truncate flattens newlines to spaces and shortens s to maxLen characters.
 func truncate(s string, maxLen int) string {
-	// Replace newlines with spaces
-	s = strings.ReplaceAll(s, "\n", " ")
-	if utf8.RuneCountInString(s) <= maxLen {
-		return s
-	}
-	return string([]rune(s)[:maxLen-3]) + "..."
+	return output.TruncateRunes(strings.ReplaceAll(s, "\n", " "), maxLen)
 }
 
 // unescapeShellChars removes backslash escaping from common shell-escaped characters.

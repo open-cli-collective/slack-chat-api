@@ -139,7 +139,7 @@ func SearchTable(headers []string, rows [][]string, lastColMaxRunes int) {
 			}
 			c := sanitizeSearchCell(raw)
 			if i == lastIdx && lastColMaxRunes > 0 {
-				c = truncateRunes(c, lastColMaxRunes)
+				c = TruncateRunes(c, lastColMaxRunes)
 			}
 			cells[i] = c
 		}
@@ -227,7 +227,10 @@ func sanitizeSearchCell(s string) string {
 	return s
 }
 
-func truncateRunes(s string, max int) string {
+// TruncateRunes shortens s to at most max characters, ending with "..." when
+// it cuts. It counts characters, not bytes, so text outside ASCII is never cut
+// in the middle of a character. A max of 0 or less leaves s unchanged.
+func TruncateRunes(s string, max int) string {
 	if max <= 0 {
 		return s
 	}
