@@ -21,6 +21,8 @@ make clean      # remove build artifacts
 make install    # install to /usr/local/bin
 ```
 
+On macOS outside CI, `make build` signs `slck` with your Apple Development certificate as `org.open-cli-collective.slck`, so a rebuilt binary keeps its own Keychain access (native reads, writes and deletes) instead of asking again. Set `LOCAL_CODESIGN=0` to skip it, for example before building a branch you have not reviewed, or `LOCAL_CODESIGN_IDENTITY` to pick a certificate by name or SHA-1 when you have several. See cli-common [distribution.md](https://github.com/open-cli-collective/cli-common/blob/main/docs/distribution.md).
+
 ## Repo Structure
 
 ```text
@@ -253,6 +255,9 @@ makes. Since cli-common v0.5 credstore reads a macOS Keychain secret by running
 the grant that matters is `/usr/bin/security`'s, not this binary's: one Always
 Allow per item covers every later slck build. A refusal is told apart from a
 failure by `security`'s exit status, the low byte of the Security status.
+Writes and deletes of an existing item (setting up or removing a profile's
+token) still run as slck itself, so those are what the local signing in
+`make build` keeps from asking again after each rebuild.
 
 The quiet read (`itemread_darwin.go`, cgo) cannot ask `/usr/bin/security` to
 stay silent, so it reads the item's access control instead, with
