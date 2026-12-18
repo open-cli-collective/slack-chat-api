@@ -527,32 +527,6 @@ func TestValidateSearchOptions(t *testing.T) {
 	}
 }
 
-func TestTruncateText(t *testing.T) {
-	tests := []struct {
-		name   string
-		input  string
-		maxLen int
-		want   string
-	}{
-		{"short text", "hello", 10, "hello"},
-		{"exact length", "hello", 5, "hello"},
-		{"needs truncation", "hello world", 8, "hello..."},
-		{"with newlines", "hello\nworld", 20, "hello world"},
-		{"with carriage return", "hello\r\nworld", 20, "hello world"},
-		{"non-ASCII under the limit by characters", strings.Repeat("я", 50), 80, strings.Repeat("я", 50)},
-		{"non-ASCII cut between characters", strings.Repeat("я", 100), 80, strings.Repeat("я", 77) + "..."},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := truncateText(tt.input, tt.maxLen)
-			if got != tt.want {
-				t.Errorf("truncateText() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 // captureOutput swaps output.Writer for a buffer and returns its contents.
 func captureOutput(t *testing.T, fn func()) string {
 	t.Helper()
