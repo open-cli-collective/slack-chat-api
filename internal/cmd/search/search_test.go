@@ -539,6 +539,8 @@ func TestTruncateText(t *testing.T) {
 		{"needs truncation", "hello world", 8, "hello..."},
 		{"with newlines", "hello\nworld", 20, "hello world"},
 		{"with carriage return", "hello\r\nworld", 20, "hello world"},
+		{"non-ASCII under the limit by characters", strings.Repeat("я", 50), 80, strings.Repeat("я", 50)},
+		{"non-ASCII cut between characters", strings.Repeat("я", 100), 80, strings.Repeat("я", 77) + "..."},
 	}
 
 	for _, tt := range tests {

@@ -166,10 +166,7 @@ func truncateText(s string, maxLen int) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	s = strings.ReplaceAll(s, "\r", "")
 
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen-3] + "..."
+	return output.TruncateRunes(s, maxLen)
 }
 
 func formatTimestamp(ts string) string {
