@@ -266,6 +266,7 @@ func TestRootSingleton_RejectsJSON_EndToEnd(t *testing.T) {
 		_ = keychain.SetProfile("")
 	})
 	root.SetArgs([]string{"--profile", "work", "channels", "list", "-o", "json"})
+	keepSilence(t, root)
 	root.SilenceErrors = true
 	root.SilenceUsage = true
 

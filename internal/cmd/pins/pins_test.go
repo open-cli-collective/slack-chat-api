@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/open-cli-collective/slack-chat-api/internal/client"
+	"github.com/open-cli-collective/slack-chat-api/internal/cmd/cmdutil"
 	"github.com/open-cli-collective/slack-chat-api/internal/cmdtest"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 	"github.com/open-cli-collective/slack-chat-api/internal/render"
@@ -187,6 +188,7 @@ func TestOtherErrorsKeepTheirHint(t *testing.T) {
 
 func TestRuntimeErrorsPrintNoUsage(t *testing.T) {
 	cmd := NewCmd()
+	cmdutil.QuietRunErrors(cmd)
 	var out strings.Builder
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
