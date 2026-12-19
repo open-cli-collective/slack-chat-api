@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,8 +30,13 @@ jobs:
         with:
           go-version-file: go.mod
 
+  build-platform-macos:
+    uses: open-cli-collective/mac-relay/.github/workflows/build.yml@a7b2aa268a019092782bf5559c5aa0e85e011e23
+    with:
+      task: build-platform
+
   build:                                   # required aggregate — stable bare name
-    needs: [build-platform]
+    needs: [build-platform, build-platform-macos]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

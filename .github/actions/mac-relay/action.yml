@@ -1,0 +1,26 @@
+name: macOS builds
+description: Dispatch the selected macOS job
+inputs:
+  task:
+    description: Job name
+    required: true
+  parameters:
+    description: Matrix values
+    default: '{}'
+runs:
+  using: composite
+  steps:
+    - if: inputs.task == 'package'
+      uses: ./.github/actions/mac-relay/package
+      with:
+        parameters: ${{ inputs.parameters }}
+    - if: inputs.task == 'build-platform'
+      uses: ./.github/actions/mac-relay/build-platform
+      with:
+        parameters: ${{ inputs.parameters }}
+      env:
+        GOFLAGS: -tags=keyring_no1password,keyring_nopassage
+        CGO_ENABLED: '1'
+    - if: inputs.task != 'package' && inputs.task != 'build-platform'
+      shell: bash
+      run: echo "Unknown macOS job" >&2; exit 1
