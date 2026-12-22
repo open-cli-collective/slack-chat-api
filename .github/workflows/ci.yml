@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -18,6 +19,7 @@ env:
 
 jobs:
   build-platform:                          # OS matrix — NOT a required check
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: build (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -31,13 +33,14 @@ jobs:
           go-version-file: go.mod
 
   build-platform-macos:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     uses: open-cli-collective/mac-relay/.github/workflows/build.yml@a7b2aa268a019092782bf5559c5aa0e85e011e23
     with:
       task: build-platform
 
   build:                                   # required aggregate — stable bare name
     needs: [build-platform, build-platform-macos]
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
     steps:
       # Fail only on a real failure/cancellation; a skipped leg must NOT fail
@@ -46,6 +49,7 @@ jobs:
         run: echo "::error::a build-platform leg failed or was cancelled" && exit 1
 
   test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +58,7 @@ jobs:
           go-version-file: go.mod
 
   lint:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +74,7 @@ jobs:
   # pulls in the 1Password/keyring stack. Kept as a required check (see branch
   # protection) to preserve the blocking semantics it had inside build-and-test.
   static-release-guard:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,6 +100,7 @@ jobs:
           done
 
   identity-check:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
