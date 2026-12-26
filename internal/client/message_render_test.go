@@ -70,12 +70,129 @@ func TestRenderBlocks_Actions(t *testing.T) {
 
 func TestRenderBlocks_ImageWithAltText(t *testing.T) {
 	blocks := mustBlocks(t, `[{"type": "image", "alt_text": "graph of latency", "image_url": "x"}]`)
-	assert.Equal(t, "graph of latency", RenderBlocks(blocks, nil))
+	assert.Equal(t, "![graph of latency](x)", RenderBlocks(blocks, nil))
 }
 
 func TestRenderBlocks_ImageWithoutAltOrTitle(t *testing.T) {
 	blocks := mustBlocks(t, `[{"type": "image", "image_url": "x"}]`)
-	assert.Equal(t, "", RenderBlocks(blocks, nil))
+	assert.Equal(t, "![image](x)", RenderBlocks(blocks, nil))
+}
+
+func TestRenderBlocks_ImageLabel(t *testing.T) {
+	for name, tc := range map[string]struct{ block, want string }{
+		"title repeats alt": {
+			`{"type":"image","alt_text":"Error rate","title":{"type":"plain_text","text":"Error rate (UTC)"},"image_url":"https://img.example.com/1"}`,
+			"![Error rate (UTC)](https://img.example.com/1)",
+		},
+		"alt repeats title": {
+			`{"type":"image","alt_text":"Error rate by host","title":{"type":"plain_text","text":"Error rate"},"image_url":"https://img.example.com/1"}`,
+			"![Error rate by host](https://img.example.com/1)",
+		},
+		"both differ": {
+			`{"type":"image","alt_text":"Chart","title":{"type":"plain_text","text":"UTC"},"image_url":"https://img.example.com/1"}`,
+			"![Chart (UTC)](https://img.example.com/1)",
+		},
+		"slack file": {
+			`{"type":"image","alt_text":"Poster","slack_file":{"id":"F0POSTER1"}}`,
+			"Poster (file F0POSTER1)",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, RenderBlocks(mustBlocks(t, "["+tc.block+"]"), nil))
+		})
+	}
+}
+
+func TestRenderBlocks_ActionLinks(t *testing.T) {
+	blocks := mustBlocks(t, `[{
+		"type": "actions",
+		"elements": [
+			{"type": "button", "text": {"type": "plain_text", "text": "Open"}, "url": "https://example.com/open?a=1&b=2"},
+			{"type": "button", "text": {"type": "plain_text", "text": "Mute"}},
+			{"type": "overflow", "options": [
+				{"text": {"type": "plain_text", "text": "Runbook"}, "url": "https://example.com/runbook"},
+				{"text": {"type": "plain_text", "text": "Snooze"}, "value": "snooze"}
+			]},
+			{"type": "static_select", "placeholder": {"type": "plain_text", "text": "Pick"}, "options": [
+				{"text": {"type": "plain_text", "text": "One"}, "value": "1"}
+			]}
+		]
+	}]`)
+	assert.Equal(t,
+		"[Open](https://example.com/open?a=1&b=2) [Mute] [Runbook](https://example.com/runbook) [Snooze]",
+		RenderBlocks(blocks, nil))
+}
+
+func TestRenderBlocks_SectionAccessory(t *testing.T) {
+	blocks := mustBlocks(t, `[
+		{"type": "section", "text": {"type": "mrkdwn", "text": "Build failed"},
+		 "accessory": {"type": "button", "text": {"type": "plain_text", "text": "Logs"}, "url": "https://example.com/logs"}},
+		{"type": "section", "text": {"type": "mrkdwn", "text": "Trend"},
+		 "accessory": {"type": "image", "alt_text": "Trend chart", "image_url": "https://img.example.com/2"}}
+	]`)
+	assert.Equal(t,
+		"Build failed\n[Logs](https://example.com/logs)\nTrend\n![Trend chart](https://img.example.com/2)",
+		RenderBlocks(blocks, nil))
+}
+
+// An alert app posts blocks without text, and Slack writes the text itself:
+// the blocks on one line, buttons as "<label> button", and a closing phrase.
+func TestRenderMessage_GeneratedSummaryDropped(t *testing.T) {
+	blocks := mustBlocks(t, `[
+		{"type": "section", "text": {"type": "mrkdwn", "text": "Issue is active\n<https://example.com/issues/1|*Queue is backing up*>"}},
+		{"type": "actions", "elements": [
+			{"type": "button", "text": {"type": "plain_text", "text": ":inbox_tray: Acknowledge"}, "url": "https://example.com/ack"}
+		]},
+		{"type": "image", "alt_text": "Chart", "title": {"type": "plain_text", "text": "UTC"}, "image_url": "https://img.example.com/3"}
+	]`)
+	got := RenderMessage(MessageContent{
+		Text:   "Issue is active\n<https://example.com/issues/1|*Queue is backing up*> 📥 Acknowledge button Chart, with interactive elements",
+		Blocks: blocks,
+	}, nil)
+	assert.Equal(t,
+		"Issue is active\n<https://example.com/issues/1|*Queue is backing up*>\n"+
+			"[:inbox_tray: Acknowledge](https://example.com/ack)\n![Chart (UTC)](https://img.example.com/3)",
+		got.Body)
+}
+
+// Without buttons Slack adds no closing phrase; the text still repeats the
+// blocks, with an image as its alt text.
+func TestRenderMessage_ImageFallbackDropped(t *testing.T) {
+	blocks := mustBlocks(t, `[
+		{"type": "section", "text": {"type": "mrkdwn", "text": "Daily report"}},
+		{"type": "image", "alt_text": "Chart", "image_url": "https://img.example.com/4"}
+	]`)
+	got := RenderMessage(MessageContent{Text: "Daily report Chart", Blocks: blocks}, nil)
+	assert.Equal(t, "Daily report\n![Chart](https://img.example.com/4)", got.Body)
+}
+
+func TestRenderMessage_SummaryPhraseKeptWithoutBlocks(t *testing.T) {
+	atts := mustAttachments(t, `[{"text": "details"}]`)
+	got := RenderMessage(MessageContent{Text: "A form, with interactive elements", Attachments: atts}, nil)
+	assert.Equal(t, "A form, with interactive elements\ndetails", got.Body)
+}
+
+// Text someone wrote is kept even when it ends like Slack's own.
+func TestRenderMessage_AuthoredTextWithSummaryPhraseKept(t *testing.T) {
+	blocks := mustBlocks(t, `[{"type": "section", "text": {"type": "mrkdwn", "text": "Step 1"}}]`)
+	got := RenderMessage(MessageContent{Text: "A new form, with interactive elements", Blocks: blocks}, nil)
+	assert.Equal(t, "A new form, with interactive elements\nStep 1", got.Body)
+}
+
+func TestLinkLabels_Edges(t *testing.T) {
+	for in, want := range map[string]string{
+		"<https://example.com|> after":                         "https://example.com after",
+		"[](https://example.com) after":                        "https://example.com after",
+		"[Docs](https://example.com/wiki/Foo_(bar)/baz) after": "Docs after",
+	} {
+		assert.Equal(t, want, LinkLabels(in))
+	}
+}
+
+func TestLinkLabels(t *testing.T) {
+	assert.Equal(t,
+		"*Queue is backing up* Ack <https://example.com/bare> <@U123>",
+		LinkLabels("<https://example.com/issues/1|*Queue is backing up*> [Ack](https://example.com/ack) <https://example.com/bare> <@U123>"))
 }
 
 func TestRenderBlocks_VideoTitleAndDescription(t *testing.T) {

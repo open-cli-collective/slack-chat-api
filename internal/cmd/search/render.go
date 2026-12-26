@@ -3,6 +3,7 @@ package search
 import (
 	"fmt"
 
+	"github.com/open-cli-collective/slack-chat-api/internal/client"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 )
 
@@ -29,4 +30,13 @@ func renderSearchRows(headers []string, rows [][]string, full bool) {
 		return
 	}
 	output.SearchTable(headers, rows, searchTextMaxRunes)
+}
+
+// messageCell is a message's body as renderSearchRows takes it: whole for
+// --full, and with each link shortened to its label for the cut table column.
+func messageCell(body string, full bool) string {
+	if full {
+		return body
+	}
+	return client.LinkLabels(body)
 }
