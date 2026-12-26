@@ -82,17 +82,7 @@ func (a Attachment) MarshalJSON() ([]byte, error) {
 // content. Top-level Text is prepended when the richer surfaces rendered
 // content but Text isn't a duplicate of any individual rendered piece.
 func RenderMessage(c MessageContent, resolver MentionResolver) RenderedMessage {
-	pieces := make([]string, 0, 3)
-	if rendered := resolveMentions(renderBlocksWithResolver(c.Blocks, resolver), resolver); rendered != "" {
-		pieces = append(pieces, rendered)
-	}
-	if rendered := resolveMentions(renderAttachments(c.Attachments, resolver), resolver); rendered != "" {
-		pieces = append(pieces, rendered)
-	}
-	if rendered := resolveMentions(renderFilesText(c.Files), resolver); rendered != "" {
-		pieces = append(pieces, rendered)
-	}
-
+	pieces := renderPieces(c, resolver, true)
 	if len(pieces) == 0 {
 		body := c.Text
 		if resolver != nil {
@@ -107,10 +97,41 @@ func RenderMessage(c MessageContent, resolver MentionResolver) RenderedMessage {
 		resolvedText = resolver.ResolveMentions(c.Text)
 	}
 
-	if strings.TrimSpace(resolvedText) != "" && !textDuplicatesAnyPiece(resolvedText, pieces) {
+	// Text written as a fallback carries labels but not the URLs of buttons
+	// and images, so compare it with the pieces rendered that way too.
+	if strings.TrimSpace(resolvedText) != "" &&
+		(len(c.Blocks) == 0 || !isGeneratedSummary(c.Text)) &&
+		!textDuplicatesAnyPiece(resolvedText, pieces) &&
+		!textDuplicatesAnyPiece(resolvedText, renderPieces(c, resolver, false)) {
 		return RenderedMessage{Body: resolvedText + "\n" + richer, PreserveNewlines: true}
 	}
 	return RenderedMessage{Body: richer, PreserveNewlines: true}
+}
+
+// renderPieces renders each richer surface that has content: blocks,
+// attachments, then files. links is passed on to renderBlocks.
+func renderPieces(c MessageContent, resolver MentionResolver, links bool) []string {
+	pieces := make([]string, 0, 3)
+	for _, rendered := range []string{
+		renderBlocksWithResolver(c.Blocks, resolver, links),
+		renderAttachments(c.Attachments, resolver, links),
+		renderFilesText(c.Files),
+	} {
+		if rendered = resolveMentions(rendered, resolver); rendered != "" {
+			pieces = append(pieces, rendered)
+		}
+	}
+	return pieces
+}
+
+// generatedSummarySuffix ends the text Slack writes itself for a message that
+// has interactive blocks and was posted without text. That text repeats the
+// blocks in one line, each button as "<label> button", so it never equals
+// their rendering.
+const generatedSummarySuffix = ", with interactive elements"
+
+func isGeneratedSummary(text string) bool {
+	return strings.HasSuffix(strings.TrimSpace(text), generatedSummarySuffix)
 }
 
 // textDuplicatesAnyPiece reports whether text matches (after whitespace
@@ -175,6 +196,14 @@ func linkKey(s string) string {
 	return markdownLink.ReplaceAllString(s, "$1 $2")
 }
 
+// LinkLabels shortens each labeled link to its label, for one-line views cut
+// to a few dozen characters, where a URL would use up the line. A link
+// without a label keeps its URL.
+func LinkLabels(s string) string {
+	s = mrkdwnLink.ReplaceAllString(s, "$2")
+	return markdownLink.ReplaceAllString(s, "$1")
+}
+
 func normalizeWhitespace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
@@ -193,31 +222,31 @@ func resolveMentions(s string, resolver MentionResolver) string {
 
 // renderBlocksWithResolver bridges the MentionResolver interface to the
 // existing *UserResolver-typed RenderBlocks. nil resolver passes through.
-func renderBlocksWithResolver(blocks []Block, resolver MentionResolver) string {
+func renderBlocksWithResolver(blocks []Block, resolver MentionResolver, links bool) string {
 	if ur, ok := resolver.(*UserResolver); ok {
-		return RenderBlocks(blocks, ur)
+		return renderBlocks(blocks, ur, links)
 	}
 	// Either nil or a non-UserResolver implementation. RenderBlocks today
 	// is parameterized on *UserResolver, but the only methods it invokes
 	// are nil-safe. Pass nil through; future tests using a fake resolver
 	// can call RenderBlocks directly.
-	return RenderBlocks(blocks, nil)
+	return renderBlocks(blocks, nil, links)
 }
 
-func renderAttachments(atts []Attachment, resolver MentionResolver) string {
+func renderAttachments(atts []Attachment, resolver MentionResolver, links bool) string {
 	if len(atts) == 0 {
 		return ""
 	}
 	var rendered []string
 	for _, a := range atts {
-		if r := renderAttachment(a, resolver); r != "" {
+		if r := renderAttachment(a, resolver, links); r != "" {
 			rendered = append(rendered, r)
 		}
 	}
 	return strings.Join(rendered, "\n")
 }
 
-func renderAttachment(a Attachment, resolver MentionResolver) string {
+func renderAttachment(a Attachment, resolver MentionResolver, links bool) string {
 	var pieces []string
 	addTrimmed := func(s string) {
 		if t := strings.TrimSpace(s); t != "" {
@@ -234,7 +263,7 @@ func renderAttachment(a Attachment, resolver MentionResolver) string {
 		pieces = append(pieces, line)
 	}
 
-	if blocks := renderBlocksWithResolver(a.Blocks, resolver); blocks != "" {
+	if blocks := renderBlocksWithResolver(a.Blocks, resolver, links); blocks != "" {
 		pieces = append(pieces, blocks)
 	}
 

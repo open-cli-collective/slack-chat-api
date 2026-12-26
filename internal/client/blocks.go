@@ -140,9 +140,18 @@ func (e RichTextElement) MarshalJSON() ([]byte, error) {
 // RenderBlocks walks top-level blocks and returns plain text suitable for
 // slck's text output. Returns "" if blocks is empty or no block yields
 // output. Handles rich_text along with the common Block Kit surface
-// types (section, header, context, actions, image, video). Safe to call
-// with a nil resolver.
+// types (section, header, context, actions, image, video). Buttons and
+// menu options that open a URL, and images, print as Markdown links, so the
+// reader can follow what a person would click or look at. Safe to call with
+// a nil resolver.
 func RenderBlocks(blocks []Block, resolver *UserResolver) string {
+	return renderBlocks(blocks, resolver, true)
+}
+
+// renderBlocks is RenderBlocks, with links off for the form Slack's own text
+// fallback takes: labels and alt text, without URLs, overflow menus or
+// section accessories.
+func renderBlocks(blocks []Block, resolver *UserResolver, links bool) string {
 	if len(blocks) == 0 {
 		return ""
 	}
@@ -153,15 +162,15 @@ func RenderBlocks(blocks []Block, resolver *UserResolver) string {
 		case "rich_text":
 			piece = strings.TrimRight(renderRichText(b.Elements, resolver, 0), "\n")
 		case "section":
-			piece = renderSectionBlock(b.raw)
+			piece = renderSectionBlock(b.raw, links)
 		case "header":
 			piece = renderHeaderBlock(b.raw)
 		case "context":
 			piece = renderContextBlock(b.raw)
 		case "actions":
-			piece = renderActionsBlock(b.raw)
+			piece = renderActionsBlock(b.raw, links)
 		case "image":
-			piece = renderImageBlock(b.raw)
+			piece = renderImageBlock(b.raw, links)
 		case "video":
 			piece = renderVideoBlock(b.raw)
 		default:
@@ -181,10 +190,11 @@ type blockText struct {
 	Text string `json:"text"`
 }
 
-func renderSectionBlock(raw json.RawMessage) string {
+func renderSectionBlock(raw json.RawMessage, links bool) string {
 	var s struct {
-		Text   *blockText  `json:"text"`
-		Fields []blockText `json:"fields"`
+		Text      *blockText      `json:"text"`
+		Fields    []blockText     `json:"fields"`
+		Accessory json.RawMessage `json:"accessory"`
 	}
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return ""
@@ -196,7 +206,25 @@ func renderSectionBlock(raw json.RawMessage) string {
 	if line := joinFieldTexts(s.Fields); line != "" {
 		pieces = append(pieces, line)
 	}
+	if links && len(s.Accessory) > 0 {
+		if line := renderAccessory(s.Accessory); line != "" {
+			pieces = append(pieces, line)
+		}
+	}
 	return strings.Join(pieces, "\n")
+}
+
+// renderAccessory renders the one element beside a section's text: an image,
+// or a button or menu as an actions block would show it.
+func renderAccessory(raw json.RawMessage) string {
+	var e actionElement
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return ""
+	}
+	if e.Type == "image" {
+		return renderImageBlock(raw, true)
+	}
+	return strings.Join(e.render(true), " ")
 }
 
 func joinFieldTexts(fields []blockText) string {
@@ -246,43 +274,105 @@ func renderContextBlock(raw json.RawMessage) string {
 	return strings.Join(parts, " ")
 }
 
-func renderActionsBlock(raw json.RawMessage) string {
+// actionElement is an interactive element: a button, or a menu whose
+// options can each open a URL.
+type actionElement struct {
+	Type    string          `json:"type"`
+	Text    json.RawMessage `json:"text"`
+	URL     string          `json:"url"`
+	Options []struct {
+		Text *blockText `json:"text"`
+		URL  string     `json:"url"`
+	} `json:"options"`
+}
+
+// render returns the element's label and, with links, each option of an
+// overflow menu, which has no label of its own. Other menus' options are
+// choices to submit rather than content, so they stay out.
+func (e actionElement) render(links bool) []string {
+	var parts []string
+	add := func(label, url string) {
+		label = strings.TrimSpace(label)
+		switch {
+		case label == "":
+		case links && url != "":
+			parts = append(parts, "["+label+"]("+url+")")
+		default:
+			parts = append(parts, "["+label+"]")
+		}
+	}
+	var text blockText
+	if json.Unmarshal(e.Text, &text) == nil {
+		add(text.Text, e.URL)
+	}
+	if links && e.Type == "overflow" {
+		for _, o := range e.Options {
+			if o.Text != nil {
+				add(o.Text.Text, o.URL)
+			}
+		}
+	}
+	return parts
+}
+
+func renderActionsBlock(raw json.RawMessage, links bool) string {
 	var s struct {
-		Elements []struct {
-			Type string     `json:"type"`
-			Text *blockText `json:"text"`
-		} `json:"elements"`
+		Elements []actionElement `json:"elements"`
 	}
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return ""
 	}
 	var parts []string
 	for _, e := range s.Elements {
-		if e.Text == nil {
-			continue
-		}
-		if t := strings.TrimSpace(e.Text.Text); t != "" {
-			parts = append(parts, "["+t+"]")
-		}
+		parts = append(parts, e.render(links)...)
 	}
 	return strings.Join(parts, " ")
 }
 
-func renderImageBlock(raw json.RawMessage) string {
+func renderImageBlock(raw json.RawMessage, links bool) string {
 	var s struct {
-		AltText string     `json:"alt_text"`
-		Title   *blockText `json:"title"`
+		AltText   string     `json:"alt_text"`
+		Title     *blockText `json:"title"`
+		ImageURL  string     `json:"image_url"`
+		SlackFile struct {
+			ID string `json:"id"`
+		} `json:"slack_file"`
 	}
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return ""
 	}
-	if alt := strings.TrimSpace(s.AltText); alt != "" {
-		return alt
-	}
+	alt := strings.TrimSpace(s.AltText)
+	title := ""
 	if s.Title != nil {
-		return strings.TrimSpace(s.Title.Text)
+		title = strings.TrimSpace(s.Title.Text)
 	}
-	return ""
+	label := alt
+	if label == "" {
+		label = title
+	}
+	if !links {
+		return label
+	}
+	// The title is what Slack shows above the image; the alt text says what
+	// the image is. Print both unless one already says the other.
+	if title != "" && alt != "" {
+		switch {
+		case strings.Contains(title, alt):
+			label = title
+		case !strings.Contains(alt, title):
+			label = alt + " (" + title + ")"
+		}
+	}
+	switch {
+	case s.ImageURL != "":
+		if label == "" {
+			label = "image"
+		}
+		return "![" + label + "](" + s.ImageURL + ")"
+	case s.SlackFile.ID != "":
+		return strings.TrimSpace(label + " (file " + s.SlackFile.ID + ")")
+	}
+	return label
 }
 
 func renderVideoBlock(raw json.RawMessage) string {

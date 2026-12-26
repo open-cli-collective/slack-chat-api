@@ -3,6 +3,7 @@ package search
 import (
 	"fmt"
 
+	"github.com/open-cli-collective/slack-chat-api/internal/client"
 	"github.com/open-cli-collective/slack-chat-api/internal/output"
 )
 
@@ -27,6 +28,11 @@ func renderSearchRows(headers []string, rows [][]string, full bool) {
 		}
 		output.SearchBlocks(headers, rows)
 		return
+	}
+	for _, row := range rows {
+		if len(row) > 0 {
+			row[len(row)-1] = client.LinkLabels(row[len(row)-1])
+		}
 	}
 	output.SearchTable(headers, rows, searchTextMaxRunes)
 }

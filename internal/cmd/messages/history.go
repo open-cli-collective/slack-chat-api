@@ -75,7 +75,7 @@ func runHistory(channel string, opts *historyOptions, c *client.Client) error {
 		// Compact view — truncation inherently flattens, so the
 		// blocks-vs-text distinction doesn't matter here.
 		body, _ := messageBody(m, resolver)
-		text := truncate(body, 80)
+		text := truncate(client.LinkLabels(body), 80)
 		name := messageAuthor(m, resolver)
 		edited := ""
 		if m.Edited != nil {
