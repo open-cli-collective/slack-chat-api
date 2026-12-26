@@ -149,8 +149,8 @@ func RenderBlocks(blocks []Block, resolver *UserResolver) string {
 }
 
 // renderBlocks is RenderBlocks, with links off for the form Slack's own text
-// fallback takes: labels and alt text, without URLs, overflow menus or
-// section accessories.
+// fallback takes: a button as "<label> button" and an image as its alt text,
+// without URLs, overflow menus or section accessories.
 func renderBlocks(blocks []Block, resolver *UserResolver, links bool) string {
 	if len(blocks) == 0 {
 		return ""
@@ -295,7 +295,9 @@ func (e actionElement) render(links bool) []string {
 		label = strings.TrimSpace(label)
 		switch {
 		case label == "":
-		case links && url != "":
+		case !links:
+			parts = append(parts, label+" button")
+		case url != "":
 			parts = append(parts, "["+label+"]("+url+")")
 		default:
 			parts = append(parts, "["+label+"]")

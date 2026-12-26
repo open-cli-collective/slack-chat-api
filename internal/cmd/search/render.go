@@ -29,10 +29,14 @@ func renderSearchRows(headers []string, rows [][]string, full bool) {
 		output.SearchBlocks(headers, rows)
 		return
 	}
-	for _, row := range rows {
-		if len(row) > 0 {
-			row[len(row)-1] = client.LinkLabels(row[len(row)-1])
-		}
-	}
 	output.SearchTable(headers, rows, searchTextMaxRunes)
+}
+
+// messageCell is a message's body as renderSearchRows takes it: whole for
+// --full, and with each link shortened to its label for the cut table column.
+func messageCell(body string, full bool) string {
+	if full {
+		return body
+	}
+	return client.LinkLabels(body)
 }

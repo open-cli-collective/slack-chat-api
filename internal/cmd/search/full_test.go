@@ -154,3 +154,26 @@ func TestFullNoticeAboveThreshold(t *testing.T) {
 		t.Errorf("expected no notice without --full, got %q", notice.String())
 	}
 }
+
+// The cut table column shows a message link's label, and leaves a file name
+// that happens to look like a link as it is.
+func TestRunSearchAll_TableShortensLinksInMessagesOnly(t *testing.T) {
+	c, server := newTestClient(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true,
+			"messages":{"total":1,"paging":{"count":20,"total":1,"page":1,"pages":1},"matches":[
+				{"type":"message","channel":{"id":"C123","name":"alerts"},"username":"bot","ts":"1704067200.000000",
+				 "text":"<https://example.com/issues/1|Queue is backing up>"}]},
+			"files":{"total":1,"paging":{"count":20,"total":1,"page":1,"pages":1},"matches":[
+				{"id":"F1","name":"[Notes](https://example.com/n)","title":"[Notes](https://example.com/n)","filetype":"md","user":"U1","created":1704067200}]}}`))
+	})
+	defer server.Close()
+
+	var buf bytes.Buffer
+	original := output.Writer
+	output.Writer = &buf
+	defer func() { output.Writer = original }()
+
+	require.NoError(t, runSearchAll("queue", &allOptions{count: 20, page: 1, sort: "score", sortDir: "desc"}, c))
+	assert.Contains(t, buf.String(), "| Queue is backing up\n")
+	assert.Contains(t, buf.String(), "| [Notes](https://example.com/n)\n")
+}

@@ -129,7 +129,7 @@ func runSearchAll(query string, opts *allOptions, c *client.Client) error {
 			}, nil).Body
 			when := formatTimestamp(m.TS)
 			ref := messageref.Ref{ChannelID: m.Channel.ID, TS: m.TS}.String()
-			rows = append(rows, []string{ref, m.Channel.Name, m.Username, when, body})
+			rows = append(rows, []string{ref, m.Channel.Name, m.Username, when, messageCell(body, opts.full)})
 		}
 		renderSearchRows(headers, rows, opts.full)
 

@@ -97,12 +97,9 @@ func RenderMessage(c MessageContent, resolver MentionResolver) RenderedMessage {
 		resolvedText = resolver.ResolveMentions(c.Text)
 	}
 
-	// Text written as a fallback carries labels but not the URLs of buttons
-	// and images, so compare it with the pieces rendered that way too.
 	if strings.TrimSpace(resolvedText) != "" &&
-		(len(c.Blocks) == 0 || !isGeneratedSummary(c.Text)) &&
 		!textDuplicatesAnyPiece(resolvedText, pieces) &&
-		!textDuplicatesAnyPiece(resolvedText, renderPieces(c, resolver, false)) {
+		!textSummarizesPieces(resolvedText, renderPieces(c, resolver, false)) {
 		return RenderedMessage{Body: resolvedText + "\n" + richer, PreserveNewlines: true}
 	}
 	return RenderedMessage{Body: richer, PreserveNewlines: true}
@@ -125,13 +122,28 @@ func renderPieces(c MessageContent, resolver MentionResolver, links bool) []stri
 }
 
 // generatedSummarySuffix ends the text Slack writes itself for a message that
-// has interactive blocks and was posted without text. That text repeats the
-// blocks in one line, each button as "<label> button", so it never equals
-// their rendering.
+// has interactive blocks and was posted without text. The rest of that text
+// repeats the blocks on one line.
 const generatedSummarySuffix = ", with interactive elements"
 
-func isGeneratedSummary(text string) bool {
-	return strings.HasSuffix(strings.TrimSpace(text), generatedSummarySuffix)
+// emojiPattern matches an emoji as a :shortcode: or as the character.
+var emojiPattern = regexp.MustCompile(`:[a-z0-9_+'-]+:|[\p{So}\p{Sk}\x{FE0F}\x{200D}]`)
+
+// textSummarizesPieces reports whether text is what Slack writes itself for a
+// message posted without any: the blocks' labels, without URLs. pieces are
+// rendered that way too. Slack may write as the character an emoji
+// that the block has as a :shortcode:, so the two are compared without emoji.
+func textSummarizesPieces(text string, pieces []string) bool {
+	summary, interactive := strings.CutSuffix(strings.TrimSpace(text), generatedSummarySuffix)
+	if !interactive {
+		return textDuplicatesAnyPiece(text, pieces)
+	}
+	plain := make([]string, len(pieces))
+	for i, p := range pieces {
+		plain[i] = emojiPattern.ReplaceAllString(p, "")
+	}
+	summary = emojiPattern.ReplaceAllString(summary, "")
+	return strings.TrimSpace(summary) != "" && textDuplicatesAnyPiece(summary, plain)
 }
 
 // textDuplicatesAnyPiece reports whether text matches (after whitespace
@@ -182,9 +194,10 @@ func dupKeys(s string) [2]string {
 var (
 	// A link has a scheme, which also keeps Slack's <@U...>, <#C...> and
 	// <!...> tokens out.
-	mrkdwnLink   = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9+.-]*:[^|>\s]+)\|([^>]*)>`)
-	mrkdwnBare   = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9+.-]*:[^|>\s]+)>`)
-	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([a-zA-Z][a-zA-Z0-9+.-]*:[^)\s]+)\)`)
+	mrkdwnLink = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9+.-]*:[^|>\s]+)\|([^>]*)>`)
+	mrkdwnBare = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9+.-]*:[^|>\s]+)>`)
+	// The URL may hold one level of balanced parentheses, as Wikipedia's do.
+	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([a-zA-Z][a-zA-Z0-9+.-]*:(?:[^()\s]|\([^()\s]*\))+)\)`)
 )
 
 // linkKey writes each link as its label and its URL, so the text field's
@@ -200,8 +213,19 @@ func linkKey(s string) string {
 // to a few dozen characters, where a URL would use up the line. A link
 // without a label keeps its URL.
 func LinkLabels(s string) string {
-	s = mrkdwnLink.ReplaceAllString(s, "$2")
-	return markdownLink.ReplaceAllString(s, "$1")
+	for _, link := range []struct {
+		pattern    *regexp.Regexp
+		label, url int
+	}{{mrkdwnLink, 2, 1}, {markdownLink, 1, 2}} {
+		s = link.pattern.ReplaceAllStringFunc(s, func(match string) string {
+			groups := link.pattern.FindStringSubmatch(match)
+			if label := groups[link.label]; strings.TrimSpace(label) != "" {
+				return label
+			}
+			return groups[link.url]
+		})
+	}
+	return s
 }
 
 func normalizeWhitespace(s string) string {

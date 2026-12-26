@@ -141,17 +141,17 @@ func TestRenderMessage_GeneratedSummaryDropped(t *testing.T) {
 	blocks := mustBlocks(t, `[
 		{"type": "section", "text": {"type": "mrkdwn", "text": "Issue is active\n<https://example.com/issues/1|*Queue is backing up*>"}},
 		{"type": "actions", "elements": [
-			{"type": "button", "text": {"type": "plain_text", "text": "Acknowledge"}, "url": "https://example.com/ack"}
+			{"type": "button", "text": {"type": "plain_text", "text": ":inbox_tray: Acknowledge"}, "url": "https://example.com/ack"}
 		]},
 		{"type": "image", "alt_text": "Chart", "title": {"type": "plain_text", "text": "UTC"}, "image_url": "https://img.example.com/3"}
 	]`)
 	got := RenderMessage(MessageContent{
-		Text:   "Issue is active\n<https://example.com/issues/1|*Queue is backing up*> Acknowledge button Chart, with interactive elements",
+		Text:   "Issue is active\n<https://example.com/issues/1|*Queue is backing up*> 📥 Acknowledge button Chart, with interactive elements",
 		Blocks: blocks,
 	}, nil)
 	assert.Equal(t,
 		"Issue is active\n<https://example.com/issues/1|*Queue is backing up*>\n"+
-			"[Acknowledge](https://example.com/ack)\n![Chart (UTC)](https://img.example.com/3)",
+			"[:inbox_tray: Acknowledge](https://example.com/ack)\n![Chart (UTC)](https://img.example.com/3)",
 		got.Body)
 }
 
@@ -170,6 +170,23 @@ func TestRenderMessage_SummaryPhraseKeptWithoutBlocks(t *testing.T) {
 	atts := mustAttachments(t, `[{"text": "details"}]`)
 	got := RenderMessage(MessageContent{Text: "A form, with interactive elements", Attachments: atts}, nil)
 	assert.Equal(t, "A form, with interactive elements\ndetails", got.Body)
+}
+
+// Text someone wrote is kept even when it ends like Slack's own.
+func TestRenderMessage_AuthoredTextWithSummaryPhraseKept(t *testing.T) {
+	blocks := mustBlocks(t, `[{"type": "section", "text": {"type": "mrkdwn", "text": "Step 1"}}]`)
+	got := RenderMessage(MessageContent{Text: "A new form, with interactive elements", Blocks: blocks}, nil)
+	assert.Equal(t, "A new form, with interactive elements\nStep 1", got.Body)
+}
+
+func TestLinkLabels_Edges(t *testing.T) {
+	for in, want := range map[string]string{
+		"<https://example.com|> after":                         "https://example.com after",
+		"[](https://example.com) after":                        "https://example.com after",
+		"[Docs](https://example.com/wiki/Foo_(bar)/baz) after": "Docs after",
+	} {
+		assert.Equal(t, want, LinkLabels(in))
+	}
 }
 
 func TestLinkLabels(t *testing.T) {
