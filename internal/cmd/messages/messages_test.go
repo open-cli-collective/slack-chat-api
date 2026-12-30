@@ -2931,3 +2931,77 @@ func TestRunHistory_DefaultStillCutsLongText(t *testing.T) {
 	assert.Contains(t, out, strings.Repeat("x", 77)+"...")
 	assert.NotContains(t, out, strings.Repeat("x", 78))
 }
+
+func TestRunHistory_TableListsEachMessageWithItsTsAndAuthorAndNoChannelNotices(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/conversations.history":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok": true,
+				"messages": []map[string]interface{}{
+					{"ts": "1234567890.123458", "bot_id": "B001", "username": "deploy-bot", "text": "posted"},
+					{"ts": "1234567890.123457", "user": "U002", "text": "a request:\nthe tenant | slug is wrong", "reply_count": 2},
+					{"ts": "1234567890.123456", "user": "U001", "subtype": "channel_join", "text": "<@U001> has joined the channel"},
+					{"ts": "1234567890.123455", "user": "U001", "subtype": "channel_topic", "text": "set the channel topic: x"},
+				},
+			})
+		case "/users.info":
+			mockUserInfoHandler(w, r)
+		}
+	}))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	prev := output.OutputFormat
+	output.OutputFormat = output.FormatTable
+	t.Cleanup(func() { output.OutputFormat = prev })
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runHistory("C123", &historyOptions{limit: 20}, c))
+	})
+
+	assert.Equal(t, "TS | USER_ID | USER | TEXT\n"+
+		"1234567890.123458 | - | deploy-bot | posted\n"+
+		"1234567890.123457 | U002 | bob | a request: the tenant ¦ slug is wrong\n", out)
+}
+
+func TestRunHistory_TableWithNoMessagesIsTheHeaderAlone(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "messages": []map[string]interface{}{}})
+	}))
+	defer server.Close()
+
+	c := client.NewWithConfig(server.URL, "test-token", nil)
+	prev := output.OutputFormat
+	output.OutputFormat = output.FormatTable
+	t.Cleanup(func() { output.OutputFormat = prev })
+	out := captureTextOutput(t, func() {
+		require.NoError(t, runHistory("C123", &historyOptions{limit: 20}, c))
+	})
+	assert.Equal(t, "TS | USER_ID | USER | TEXT\n", out)
+}
+
+func TestWithoutChannelNotices_DropsOnlyNoticesAboutTheChannel(t *testing.T) {
+	tests := []struct {
+		subtype string
+		kept    bool
+	}{
+		{"", true},
+		{"bot_message", true},
+		{"thread_broadcast", true},
+		{"file_share", true},
+		{"me_message", true},
+		{"channel_join", false},
+		{"channel_leave", false},
+		{"channel_topic", false},
+		{"channel_purpose", false},
+		{"channel_name", false},
+		{"group_join", false},
+		{"group_topic", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.subtype, func(t *testing.T) {
+			kept := withoutChannelNotices([]client.Message{{TS: "1.1", Subtype: tt.subtype}})
+			assert.Equal(t, tt.kept, len(kept) == 1)
+		})
+	}
+}
