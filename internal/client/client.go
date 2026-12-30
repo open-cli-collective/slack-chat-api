@@ -296,6 +296,7 @@ type BotProfile struct {
 // Message represents a Slack message
 type Message struct {
 	Type        string       `json:"type"`
+	Subtype     string       `json:"subtype,omitempty"`
 	User        string       `json:"user"`
 	Username    string       `json:"username,omitempty"`
 	BotProfile  BotProfile   `json:"bot_profile,omitempty"`

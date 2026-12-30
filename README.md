@@ -744,6 +744,7 @@ slck --profile work messages history C1234567890 --limit 50
 slck --profile work messages history C1234567890 --oldest 1234567890.000000  # After this time
 slck --profile work messages history C1234567890 --latest 1234567890.000000  # Before this time
 slck --profile work messages history C1234567890 --limit 5 --full  # Whole text, not cut to 80 characters
+slck --profile work messages history C1234567890 --oldest 1234567890.000000 -o table  # TS | USER_ID | USER | TEXT, newest first
 
 # Get thread replies
 slck --profile work messages thread C1234567890 1234567890.123456
@@ -770,7 +771,7 @@ slck --profile work messages reactions C1234567890 1234567890.123456
 | `send <channel> <text>` | `--thread`, `--broadcast`, `--blocks`, `--simple`, `--channel`, `--file` | Send a message (use `-` for stdin) |
 | `update <channel> <ts> <text>` | `--blocks`, `--simple` | Update a message |
 | `delete <channel> <ts>` | `--force` | Delete a message (prompts for confirmation) |
-| `history <channel>` | `--limit`, `--oldest`, `--latest`, `--full` | Get channel history |
+| `history <channel>` | `--limit`, `--oldest`, `--latest`, `--full` | Get channel history; with `-o table`, one row per message, newest first: `TS \| USER_ID \| USER \| TEXT`, without the channel's join, leave, topic, purpose and name notices |
 | `thread <channel> <ts>` | `--limit`, `--since` | Get thread replies; with `-o table`, one row per message: `TS \| USER_ID \| USER \| TEXT` |
 | `read <message-ref>` | `--limit` | Read the thread for a message ref; `-o table` as for `thread` |
 | `react <channel> <ts> <emoji>` | | Add reaction |
