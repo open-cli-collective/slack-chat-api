@@ -30,12 +30,14 @@ By default each message is one line, its text cut to 80 characters. With
 it: rich-text messages keep their line breaks, indented under the first line.
 
 With --output table, each message is one row of a pipe-delimited table
-(TS | USER_ID | USER | TEXT), newest first, as messages thread lists them:
-its ts, its author's user id ("-" when a bot or app posted without one), the
-author's name, and the whole text on one line, with newlines as spaces and
-"|" as "¦". Notices of the channel itself (a member joining or leaving, a
-new topic, purpose or name) are left out of the table, and a channel with no
-messages prints the header alone.`,
+(TS | USER_ID | USER | TEXT), newest first, in the columns messages thread
+uses: its ts, its author's user id ("-" when a bot or app posted without
+one), the author's name, and the whole text on one line, with newlines as
+spaces and "|" as "¦". Unlike thread's table, it leaves out Slack's notices
+about the channel itself (a member joining or leaving, a new topic, purpose
+or name). --limit counts them before they are left out, so a page can hold
+fewer rows than --limit, or the header alone; page on with --latest set to
+the oldest ts read, or to the --oldest you gave when none was printed.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runHistory(args[0], opts, nil)

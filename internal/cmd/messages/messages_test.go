@@ -2979,3 +2979,29 @@ func TestRunHistory_TableWithNoMessagesIsTheHeaderAlone(t *testing.T) {
 	})
 	assert.Equal(t, "TS | USER_ID | USER | TEXT\n", out)
 }
+
+func TestWithoutChannelNotices_DropsOnlyNoticesAboutTheChannel(t *testing.T) {
+	tests := []struct {
+		subtype string
+		kept    bool
+	}{
+		{"", true},
+		{"bot_message", true},
+		{"thread_broadcast", true},
+		{"file_share", true},
+		{"me_message", true},
+		{"channel_join", false},
+		{"channel_leave", false},
+		{"channel_topic", false},
+		{"channel_purpose", false},
+		{"channel_name", false},
+		{"group_join", false},
+		{"group_topic", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.subtype, func(t *testing.T) {
+			kept := withoutChannelNotices([]client.Message{{TS: "1.1", Subtype: tt.subtype}})
+			assert.Equal(t, tt.kept, len(kept) == 1)
+		})
+	}
+}

@@ -771,7 +771,7 @@ slck --profile work messages reactions C1234567890 1234567890.123456
 | `send <channel> <text>` | `--thread`, `--broadcast`, `--blocks`, `--simple`, `--channel`, `--file` | Send a message (use `-` for stdin) |
 | `update <channel> <ts> <text>` | `--blocks`, `--simple` | Update a message |
 | `delete <channel> <ts>` | `--force` | Delete a message (prompts for confirmation) |
-| `history <channel>` | `--limit`, `--oldest`, `--latest`, `--full` | Get channel history; with `-o table`, one row per message, newest first: `TS \| USER_ID \| USER \| TEXT`, without the channel's join, leave, topic, purpose and name notices |
+| `history <channel>` | `--limit`, `--oldest`, `--latest`, `--full` | Get channel history; with `-o table`, one row per message, newest first: `TS \| USER_ID \| USER \| TEXT`, without the channel's join, leave, topic, purpose and name notices (`--limit` counts them before they are left out) |
 | `thread <channel> <ts>` | `--limit`, `--since` | Get thread replies; with `-o table`, one row per message: `TS \| USER_ID \| USER \| TEXT` |
 | `read <message-ref>` | `--limit` | Read the thread for a message ref; `-o table` as for `thread` |
 | `react <channel> <ts> <emoji>` | | Add reaction |
